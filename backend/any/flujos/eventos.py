@@ -42,9 +42,13 @@ def ficha_evento(e, hoy) -> dict:
     # el código decide si cae hoy o este fin de semana (el modelo se equivocaba contando días)
     from datetime import timedelta
     sab = hoy + timedelta(days=(5 - hoy.weekday()) % 7) if hoy.weekday() != 6 else hoy - timedelta(days=1)
-    dias = _dias_del_evento(e.date, hoy)
+    dias = _dias_del_evento(e.date, hoy, e.time, e.description)
     if dias is not None:
         d["es_hoy"] = hoy in dias
+        futuros = sorted(x for x in dias if x >= hoy)
+        if futuros and len(dias) > 1 and futuros[0] != min(dias):
+            nombre_dia = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][futuros[0].weekday()]
+            d["proxima_vez"] = "hoy" if futuros[0] == hoy else f"{nombre_dia} {futuros[0].strftime('%d/%m/%Y')}"
         d["es_este_fin_de_semana"] = bool({sab, sab + timedelta(days=1)} & dias)
         d["es_en_los_proximos_7_dias"] = any(hoy + timedelta(days=i) in dias for i in range(7))
     else:   # recurrentes: "todos los domingos" (en la fecha o, si la fecha está vacía, en la descripción)
@@ -68,8 +72,10 @@ def ficha_evento(e, hoy) -> dict:
     return {k: v for k, v in d.items() if v not in (None, "")}
 
 
-def _dias_del_evento(fecha_texto, hoy):
-    """Días en que ocurre el evento (rango 'del 23/10 al 25/10' o una fecha); None si es recurrente o no se entiende."""
+def _dias_del_evento(fecha_texto, hoy, *textos_recurrencia):
+    """Días en que ocurre el evento (rango 'del 23/10 al 25/10' o una fecha); None si es recurrente o no se entiende.
+    01/12: un rango con «todos los sábados» (Cine 5 Estrellas Navideño, 05/12 al 26/12) son solo esos sábados, no
+    todos los días del rango (si no, «¿qué hay hoy?» un martes decía que había cine)."""
     from datetime import timedelta
     from ..conocimiento.vigencia import fecha_inicio, fecha_final as fecha_fin
     try:
@@ -81,7 +87,13 @@ def _dias_del_evento(fecha_texto, hoy):
     fin = fin or ini
     if (fin - ini).days > 60:
         return None
-    return {ini + timedelta(days=i) for i in range((fin - ini).days + 1)}
+    dias = {ini + timedelta(days=i) for i in range((fin - ini).days + 1)}
+    if textos_recurrencia and fin > ini:
+        from ..conocimiento.vigencia import recurrencia
+        rec = recurrencia(*textos_recurrencia)
+        if rec:
+            dias = {d for d in dias if d.weekday() in rec[1]} or dias
+    return dias
 
 
 _PIDE_ACTIVIDADES = re.compile(r"\b(actividad\w*|programa\w*|evento\w*|agenda|talleres?|cronograma|que hay|"

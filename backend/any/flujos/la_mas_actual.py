@@ -20,9 +20,13 @@ from ..nucleo.tipos import Adjunto
 
 def _cercania_evento(e, hoy) -> float:
     from .eventos import _dias_del_evento
-    dias = _dias_del_evento(e.date, hoy)
+    dias = _dias_del_evento(e.date, hoy, getattr(e, "time", None), e.description)
     if dias is not None and hoy in dias:
         return 0.0
+    if dias:
+        futuros = [d for d in dias if d > hoy]
+        if futuros:
+            return max(float((min(futuros) - hoy).days), 0.6)
     faltan = dias_para(e.date, hoy)
     if faltan is not None:
         return max(float(faltan), 0.6)

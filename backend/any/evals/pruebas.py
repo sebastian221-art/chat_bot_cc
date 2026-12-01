@@ -1471,6 +1471,20 @@ def test_no_encontrado_segun_que():
     assert suavizar("Mira el directorio de la Torre Médica") == "Mira el directorio de la Torre Médica"
 
 
+def test_evento_semanal_dentro_de_un_rango():
+    """01/12: «Cine 5 Estrellas Navideño», 05/12 al 26/12, todos los sábados → solo esos sábados son «hoy»."""
+    from datetime import date
+    from types import SimpleNamespace as N
+    from any.flujos.eventos import ficha_evento
+    e = N(name="Cine 5 Estrellas Navideño", date="05/12/2026 al 26/12/2026", time="Sábados 6:00 - 8:00 p. m.",
+          location="Teatrino", description="Todos los sábados de diciembre, de 6:00 p. m. a 8:00 p. m.")
+    assert ficha_evento(e, date(2026, 12, 5))["es_hoy"] is True
+    f = ficha_evento(e, date(2026, 12, 8))
+    assert f["es_hoy"] is False and f["proxima_vez"] == "sábado 12/12/2026"
+    n = N(name="Novenas", date="15/12/2026 al 23/12/2026", time="6:00 p. m.", location="x", description="Del 15 al 23.")
+    assert ficha_evento(n, date(2026, 12, 16))["es_hoy"] is True
+
+
 # ── Mini corredor ─────────────────────────────────────────────────
 
 def main():
