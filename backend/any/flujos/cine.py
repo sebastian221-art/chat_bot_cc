@@ -15,7 +15,49 @@ from ..nucleo.tipos import Adjunto, Contexto
 from .base import Datos, Flujo
 
 
-VIGENCIA_DIAS = 6     # la cartelera de Cinelandia cambia cada semana: más vieja que esto no se muestra
+VIGENCIA_DIAS = 6
+_HH = re.compile(r"\b(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\b", re.I)
+
+
+def _horas(t: str) -> list[str]:
+    return [f"{int(h)}:{m} {ap.upper()}M" for h, m, ap in _HH.findall(t or "")]
+
+
+def _clave_peli(t: str) -> str:
+    return " ".join(w for w in re.findall(r"[a-z0-9]+", normalizar(t or "")) if len(w) >= 4)[:24]
+
+
+def linea_pelicula(p: dict) -> str:
+    return (f"• *{p['titulo']}*" + (" *(estreno)*" if p.get("estreno") else "") + " – " +
+            (p.get("funciones") or "").replace("; ", " · "))
+
+
+def horarios_exactos(texto: str, cartelera, ctx=None) -> str:
+    if not texto or not isinstance(cartelera, list) or not any(p.get("funciones") for p in cartelera):
+        return texto
+    lineas = texto.split("\n")
+    nombradas = 0
+    faltan = []
+    for p in cartelera:
+        if not p.get("funciones"):
+            continue
+        clave = _clave_peli(p["titulo"])
+        i = next((k for k, l in enumerate(lineas) if clave and clave in _clave_peli(l)), None)
+        if i is None:
+            faltan.append(p)
+            continue
+        nombradas += 1
+        if not _horas(lineas[i]):
+            continue            # la línea nombra la película sin horas (las horas van en otra frase): no se toca
+        if sorted(set(_horas(lineas[i]))) != sorted(set(_horas(p["funciones"]))) or \
+                ("3D" in p["funciones"] and "3D" not in lineas[i].upper()):
+            lineas[i] = linea_pelicula(p)
+            if ctx is not None and hasattr(ctx, "traza"):
+                ctx.traza.alerta(f"horarios de «{p['titulo']}» corregidos por código")
+    if faltan and nombradas >= 2:          # es la cartelera completa y se saltó alguna película
+        ult = max((k for k, l in enumerate(lineas) if l.lstrip().startswith("•")), default=len(lineas) - 1)
+        lineas = lineas[:ult + 1] + [linea_pelicula(p) for p in faltan] + lineas[ult + 1:]
+    return "\n".join(lineas)     # la cartelera de Cinelandia cambia cada semana: más vieja que esto no se muestra
 
 
 def _tema(texto: str) -> set:
@@ -118,6 +160,17 @@ class Cine(Flujo):
         except Exception:
             pass
         return datos
+
+    def componer(self, ctx, datos, texto):
+        """01/12: la cartelera la redacta la IA, pero los horarios los revisa el código. Si la línea de una película
+        no trae exactamente sus horas (faltó la función 3D de Hechizo, o se le pegaron horas de otra), se cambia por
+        la línea armada con los datos; si una película falta, se agrega."""
+        texto = re.sub(r"(?i)m[uú]ltiple\s+x\b", "Múltiplex", texto or "")      # se coló «Múltiple x»
+        if datos.hechos.get("pelicula") and datos.hechos["pelicula"].get("funciones_hoy"):
+            p = datos.hechos["pelicula"]
+            texto = horarios_exactos(texto, [{"titulo": p["titulo"], "funciones": p["funciones_hoy"],
+                                              "estreno": p.get("estreno")}], ctx)
+        return horarios_exactos(texto, datos.hechos.get("cartelera"), ctx)
 
     def respaldo(self, ctx, datos):
         return (f"Las boletas de Cinelandia se compran en taquilla o en 👉 {mensajes.valor('cine_compra_url')}")

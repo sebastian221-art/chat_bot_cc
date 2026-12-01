@@ -22,7 +22,9 @@ NO es grave (pon "ok": true): estilo, emojis, longitud, que falten datos que el 
 la haya puesto el sistema (las viñetas con • *Nombre* y sus contactos vienen de la base: son correctas), que la
 respuesta no mencione o no pegue las imágenes (el sistema las adjunta aparte; NUNCA pidas poner un link de imagen en el
 texto), la línea
-"De paso:" con una novedad del centro comercial, el aviso de datos personales.
+"De paso:" con una novedad del centro comercial, el aviso de datos personales, que una lista de eventos o actividades
+sea CORTA (una línea por actividad con día, hora y nombre, sin descripciones, invitados ni tarifas: así se pide; NO
+exijas agregar detalles ni el lugar de cada una si ya va en el título del bloque).
 
 Responde SOLO este JSON:
 {

@@ -90,8 +90,20 @@ def cartelera(db: Session) -> list:
     loc = local_cine(db)
     if not loc:
         return []
-    return (db.query(CineFuncion).filter(CineFuncion.store_id == loc.id, CineFuncion.active.is_(True))
-            .order_by(CineFuncion.title).all())
+    filas = (db.query(CineFuncion).filter(CineFuncion.store_id == loc.id, CineFuncion.active.is_(True))
+             .order_by(CineFuncion.title).all())
+    # 01/12: «EL GATO CON SOMBRERO» estaba dos veces (una vieja con horarios de otro día) y Any mezclaba las horas.
+    # Si un título se repite, vale el que se actualizó de último.
+    from datetime import datetime as _dt, timezone as _tz
+    def _cuando(f):
+        m = f.updated_at or f.created_at
+        return (m if (m and m.tzinfo) else (m.replace(tzinfo=_tz.utc) if m else _dt.min.replace(tzinfo=_tz.utc)), f.id or 0)
+    unicos: dict = {}
+    for f in filas:
+        k = re.sub(r"[^a-z0-9]", "", normalizar(f.title or ""))
+        if k not in unicos or _cuando(f) > _cuando(unicos[k]):
+            unicos[k] = f
+    return sorted(unicos.values(), key=lambda f: f.title or "")
 
 
 def frescura(db: Session, ahora: datetime) -> int | None:

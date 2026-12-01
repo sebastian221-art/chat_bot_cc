@@ -61,12 +61,14 @@ async def reunir(ctx) -> Datos:
     datos.hechos["promociones_por_local"] = por_local or "no hay promociones vigentes"
     datos.hechos["como_responder"] = (
         "El cliente pregunta qué hay en el centro comercial (en general o en un periodo). Responde en tres bloques "
-        "cortos, cada uno con su título en negrita: *Eventos* (todos los de «eventos_vigentes» que faltan en el periodo "
+        "cortos, cada uno con su título en negrita y un emoji (🎉 *Eventos*, 🎁 *Sorteos*, 🛍️ *Promociones*): *Eventos* (todos los de «eventos_vigentes» que faltan en el periodo "
         "que pide, una línea cada uno con su fecha; los programas con varias actividades, como dice «programas»), *Sorteos* (una línea cada uno, con el registro de facturas) y "
         "*Promociones* (UNA línea por local con su resumen de «promociones_por_local» tal cual; puedes acortar las "
         "palabras, no quitar promociones). No omitas ninguno y no agregues nada que no esté en estos datos (ni de "
         "mensajes anteriores). Aunque ya lo hayas respondido antes en la conversación, ármalo de nuevo con ESTOS "
-        "datos: no copies la respuesta anterior. Al final, una línea: si quiere más de alguno, que te diga cuál.")
+        "datos: no copies la respuesta anterior. Al final, una línea: si quiere más de alguno, que te diga cuál. "
+        "Cada línea corta (máx. ~65 caracteres), sin descripciones; lo que ya va en *Sorteos* no se repite en "
+        "*Eventos*.")
     datos.meta["sin_promo"] = True
     datos.meta["sin_listas_anteriores"] = True
     from .eventos import programador_del_mes

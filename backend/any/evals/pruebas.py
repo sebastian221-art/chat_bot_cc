@@ -1300,8 +1300,30 @@ def test_cartelera_por_fecha_y_formato():
         t = {f.title: f.showtimes for f in db.query(CineFuncion).filter(CineFuncion.store_id == cine.id)}
         assert t["HECHIZO: BIENVENIDOS A HEXE"] == "2D: 2:30 PM, 4:35 PM, 8:45 PM; 3D: 6:40 PM", t
         assert t["EL GATO CON SOMBRERO"] == "2:35 PM", t
+        # un registro viejo repetido (con horas de otro día) se borra en la siguiente sincronización
+        db.add(CineFuncion(store_id=cine.id, title="EL GATO CON SOMBRERO", showtimes="2:30 PM, 4:35 PM"))
+        db.flush()
+        assert [f.showtimes for f in cd.cartelera(db) if f.title == "EL GATO CON SOMBRERO"] == ["2:30 PM, 4:35 PM"]
+        _guardar_cartelera(db, cine.id, cart, [{}] * len(cart["hoy"]))
+        assert [f.showtimes for f in db.query(CineFuncion).filter(CineFuncion.title == "EL GATO CON SOMBRERO")] \
+            == ["2:35 PM"]
     finally:
         db.rollback()
+
+
+def test_cine_horarios_los_revisa_el_codigo():
+    """01/12: la IA dejó fuera la función 3D de Hechizo y pegó horas de otra película al Gato con Sombrero."""
+    from any.flujos.cine import horarios_exactos
+    cart = [{"titulo": "EL GATO CON SOMBRERO", "funciones": "2:35 PM"},
+            {"titulo": "HECHIZO: BIENVENIDOS A HEXE", "estreno": True, "funciones": "2D: 2:30 PM, 8:45 PM; 3D: 6:40 PM"},
+            {"titulo": "EBENEZER", "funciones": "6:45 PM, 9:00 PM"}]
+    t = ("Cartelera de hoy:\n\n• *HECHIZO: BIENVENIDOS A HEXE* *(estreno)* – 2:30 PM, 8:45 PM\n"
+         "• *EL GATO CON SOMBRERO* – 2:35 PM, 2:30 PM, 4:35 PM\n\n¿Te ayudo con algo más?")
+    out = horarios_exactos(t, cart)
+    assert "3D: 6:40 PM" in out and "• *EL GATO CON SOMBRERO* – 2:35 PM\n" in out and "EBENEZER" in out, out
+    assert out.endswith("¿Te ayudo con algo más?")
+    uno = "Hechizo: Bienvenidos a Hexe tiene funciones hoy."
+    assert horarios_exactos(uno, cart) == uno
 
 
 def test_hilo_se_renueva_solo():
@@ -1575,6 +1597,13 @@ def test_programador_del_mes():
           "• Vie 11/12, 4:30 p. m. – Recital «El eco de Ellas»")
     o3 = _eventos_completos(Datos(hechos={"evento": cdl}), t3)
     assert o3.count("Cineforo") == 2 and "Retrospectiva" in o3 and o3.count("Recital") == 1, o3
+    from any.flujos.eventos import ficha_para_lista, linea_corta
+    assert linea_corta("Mié 02/12, 5:30 p. m. — Cineforo: proyección de la película «Las Bravas». Invita: X.") == \
+        "Mié 02/12 · 5:30 p. m. — Cineforo «Las Bravas»"
+    assert linea_corta("Del mar 15/12 al mié 23/12, 6:00 p. m. — Novenas de Aguinaldo: ¡tradición! Misa. En la "
+                       "Plazoleta Guanentá.") == "Del mar 15/12 al mié 23/12 · 6:00 p. m. — Novenas de Aguinaldo · Plazoleta Guanentá"
+    fl = ficha_para_lista(ev, date(2026, 12, 16))
+    assert all("—" in a and len(a) < 100 for a in fl["actividades_que_faltan"]) and fl["actividades_que_ya_pasaron"] == 1
     t2 = "Las *Novenas de Aguinaldo* son hoy a las 6:00 p. m. en la Plazoleta Guanentá."
     assert _eventos_completos(d, t2) == t2          # preguntó por UNA actividad: no se le pega el programa
     db = _db()

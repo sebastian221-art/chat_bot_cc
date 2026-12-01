@@ -401,7 +401,25 @@ def _guardar_cartelera(db: Session, cine_id: int, cart: dict, fichas: list) -> d
     """
     from models.cine_funcion import CineFuncion
     from models.entity_photo import EntityPhoto
-    actuales = {_clave_titulo(f.title): f for f in db.query(CineFuncion).filter(CineFuncion.store_id == cine_id).all()}
+    actuales: dict = {}
+    for f in db.query(CineFuncion).filter(CineFuncion.store_id == cine_id).order_by(CineFuncion.id).all():
+        clave = _clave_titulo(f.title)
+        if clave in actuales:
+            # 01/12: dos registros con el mismo título; el que no se actualizaba quedaba con horarios viejos para
+            # siempre. Se deja uno (el primero, con su póster) y el otro se borra; sus fotos pasan al que queda.
+            viejo, queda = f, actuales[clave]
+            fotos_queda = db.query(EntityPhoto).filter(EntityPhoto.entity_type == "cine_funcion",
+                                                       EntityPhoto.entity_id == queda.id).count()
+            for x in db.query(EntityPhoto).filter(EntityPhoto.entity_type == "cine_funcion",
+                                                  EntityPhoto.entity_id == viejo.id).all():
+                if fotos_queda:
+                    db.delete(x)
+                else:
+                    x.entity_id = queda.id
+            db.delete(viejo)
+            continue
+        actuales[clave] = f
+    db.flush()
     # Fotos huérfanas (de películas que el sistema viejo borraba cada día): fuera, para que una película nueva
     # nunca herede el póster de otra si la base reutiliza el id.
     vivos = [i for (i,) in db.query(CineFuncion.id).all()]

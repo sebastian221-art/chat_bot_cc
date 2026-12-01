@@ -531,7 +531,8 @@ def _actividad_esta(act: str, lineas_txt: list[str], repetidas: set = frozenset(
 def _programa_completo(ficha: dict, texto: str, siempre: bool) -> str:
     """Si la respuesta da el programa (o es la programación del mes en la lista general) y le falta alguna actividad
     con su hora, el código la agrega tal cual está en los datos."""
-    acts = [a[len("HOY · "):] if a.startswith("HOY · ") else a for a in ficha.get("actividades_que_faltan") or []]
+    lista = ficha.get("programa_corto") or ficha.get("actividades_que_faltan") or []     # se agrega la línea corta
+    acts = [a[len("HOY · "):] if a.startswith("HOY · ") else a for a in lista]
     if not acts or not texto:
         return texto
     lineas_txt = [normalizar(l) for l in texto.split("\n")]

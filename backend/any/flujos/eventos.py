@@ -63,6 +63,35 @@ def titulo_actividad(linea: str) -> str:
     return titulo + "»" if titulo.count("«") > titulo.count("»") else titulo
 
 
+_LUGAR = re.compile(r"\b[Ee]n (?:la |el )?((?:Plazoleta|Teatrino|Lobby|Paseo|Pasillo|Zona|Auditorio)[^.,;:(]*)")
+
+
+def _primera_frase(detalle: str) -> str:
+    t = re.sub(r"^\s*¡[^!]*!\s*", "", detalle.strip())
+    return re.split(r"[.;,!](?=\s|$)", t, 1)[0].strip()
+
+
+def linea_corta(linea: str, repetidos: set = frozenset()) -> str:
+    """01/12: «Mié 02/12 · 5:30 p. m. — Cineforo «Las Bravas»». Una actividad en una línea corta (para listas)."""
+    cabeza, _, resto = linea.partition("—") if "—" in linea else ("", "", linea)
+    cabeza = re.sub(r",\s*(?=(?:desde las\s*)?\d{1,2}:\d{2})", " · ", cabeza.strip().rstrip(","))
+    titulo = titulo_actividad(linea)
+    detalle = resto.split(":", 1)[1] if ":" in resto.split("«")[0] else ""
+    if "«" not in titulo:
+        q = re.search(r"«[^»]{2,50}»", detalle)
+        if q and re.search(r"(?i)cineforo|lanzamiento|recital|tertulia|conversatorio|documental|presentaci", titulo):
+            titulo += " " + q.group(0)
+    if "«" not in titulo and (normalizar(titulo) in repetidos or not re.search(r"\d{1,2}:\d{2}", cabeza)):
+        frase = _primera_frase(detalle)     # «Café Total: tostión de café» · «El Latido Millonario: gane $13.000.000…»
+        if frase and len(frase) <= 45:
+            titulo += ": " + frase[0].lower() + frase[1:] if normalizar(titulo) in repetidos else ": " + frase
+    lugar = _LUGAR.search(detalle)
+    out = (f"{cabeza} — " if cabeza else "") + titulo
+    if lugar and normalizar(lugar.group(1).strip()) not in normalizar(out):
+        out += " · " + lugar.group(1).strip()
+    return out
+
+
 def actividades(e, hoy) -> list[dict] | None:
     """Un evento con programa (líneas «• …»): cada actividad con su estado calculado por el código, para que no se
     salte ninguna ni se den las que ya pasaron como próximas. None si el evento no tiene programa."""
@@ -73,6 +102,8 @@ def actividades(e, hoy) -> list[dict] | None:
     from ..conocimiento.vigencia import fecha_final
     fin = fecha_final(e.date) or inicio
     out = []
+    titulos = [normalizar(titulo_actividad(ln)) for ln in lineas]
+    repetidos = {t for t in titulos if titulos.count(t) > 1}
     for ln in lineas:
         f = _fechas_de_linea(ln, inicio)
         t = normalizar(ln.split("—", 1)[0] if "—" in ln else ln)
@@ -91,7 +122,7 @@ def actividades(e, hoy) -> list[dict] | None:
                 estado = "ya pasó" if hasta < hoy else ("hoy" if desde <= hoy else "próxima")
             else:
                 estado = "ya pasó" if max(f) < hoy else ("hoy" if hoy in f else "próxima")
-        out.append({"actividad": ln, "titulo": titulo_actividad(ln), "estado": estado})
+        out.append({"actividad": ln, "titulo": titulo_actividad(ln), "corta": linea_corta(ln, repetidos), "estado": estado})
     return out
 
 
@@ -122,6 +153,20 @@ def evento_mencionado(evs: list, texto: str):
     return None
 
 
+def ficha_para_lista(e, hoy) -> dict:
+    """01/12 («parece una chorrera de texto»): en la lista general cada evento va corto. Sin la descripción larga
+    (tarifas, invitados…) y los programas con su línea corta por actividad."""
+    d = ficha_evento(e, hoy)
+    desc = re.split(r"(?<=[.!?])\s", d.get("descripcion") or "", 1)[0]
+    d["descripcion"] = desc[:140]
+    if d.get("programa_corto"):
+        d["actividades_que_faltan"] = d.pop("programa_corto")
+        n = len(d.pop("actividades_que_ya_pasaron", []) or [])
+        if n:
+            d["actividades_que_ya_pasaron"] = n
+    return d
+
+
 def ficha_evento(e, hoy) -> dict:
     d = {"nombre": e.name, "fecha": e.date, "hora": e.time, "lugar": e.location, "descripcion": e.description}
     acts = actividades(e, hoy)
@@ -130,6 +175,8 @@ def ficha_evento(e, hoy) -> dict:
         d["descripcion"] = "\n".join(l for l in (e.description or "").split("\n") if not _LINEA_ACT.match(l)).strip()
         d["actividades_que_faltan"] = [("HOY · " if a["estado"] == "hoy" else "") + a["actividad"]
                                        for a in acts if a["estado"] != "ya pasó"]
+        d["programa_corto"] = [("HOY · " if a["estado"] == "hoy" else "") + a["corta"]
+                               for a in acts if a["estado"] != "ya pasó"]
         pasadas = [a["actividad"] for a in acts if a["estado"] == "ya pasó"]
         if pasadas:
             d["actividades_que_ya_pasaron"] = pasadas
@@ -191,6 +238,14 @@ def _dias_del_evento(fecha_texto, hoy, *textos_recurrencia):
         if rec:
             dias = {d for d in dias if d.weekday() in rec[1]} or dias
     return dias
+
+
+FORMATO_LISTA = (
+    "FORMATO (WhatsApp, que dé gusto leer): una frase corta de saludo; luego bloques con un título en negrita y un "
+    "emoji (p. ej. 🎄 *Programación de diciembre*, 📚 *Casa del Libro*, 🎉 *Otros eventos*), separados por una línea "
+    "en blanco; cada evento o actividad en UNA línea corta (máx. ~65 caracteres): «• *día/fecha · hora* — nombre · "
+    "lugar». SIN descripciones, sin tarifas, sin «Invita», sin repetir el lugar si es el mismo de todo el bloque, sin "
+    "frases como «es hoy y está en los próximos 7 días». Al final UNA pregunta corta. Nada de párrafos.")
 
 
 _PIDE_ACTIVIDADES = re.compile(r"\b(actividad\w*|programa\w*|evento\w*|agenda|talleres?|cronograma|que hay|"
@@ -309,27 +364,30 @@ class Eventos(Flujo):
             datos.entidades["evento"] = e.name
             if hechos["evento"].get("actividades_que_faltan") is not None:
                 hechos["como_responder"] = (
-                    "Este evento es un PROGRAMA con varias actividades («actividades_que_faltan», ya calculadas: las que "
-                    "dicen HOY son hoy). Si el cliente pregunta por UNA actividad (las novenas, el cine, Cheers "
-                    "Runners…), responde esa con su día, hora y lugar EXACTOS de su línea y sus detalles. Si pregunta "
-                    "por el programa o qué hay, da TODAS las que faltan, una línea cada una con su día, hora y nombre, "
-                    "sin resumir, sin omitir ninguna y sin cambiar horas ni fechas. Las que ya pasaron no se listan "
-                    "(como mucho, una frase). La imagen del programa va adjunta: no la describas.")
+                    "Este evento es un PROGRAMA con varias actividades (ya calculadas: las que dicen HOY son hoy). Si el "
+                    "cliente pregunta por UNA actividad (las novenas, el cine, Cheers Runners…), responde esa con su "
+                    "día, hora y lugar EXACTOS y sus detalles de «actividades_que_faltan». Si pregunta por el programa o "
+                    "qué hay, copia «programa_corto»: TODAS las que faltan, una línea corta cada una (el día y la hora "
+                    "en negrita), sin descripciones ni «Invita», sin omitir ninguna ni cambiar horas. Las que ya pasaron "
+                    "no se listan. La imagen del programa va adjunta: no la describas.\n" + FORMATO_LISTA)
             foto = foto_principal(db, "event", e.id, respaldo=e.photo_url)
             if foto:
                 datos.adjuntos.append(Adjunto(tipo="imagen", url=foto, leyenda=e.name))
         else:
-            hechos["eventos_vigentes"] = [ficha_evento(x, hoy) for x in evs] or "no hay eventos programados por ahora"
-            prog = next((x.name for x in evs if es_programacion_del_mall(x) and actividades(x, hoy)), None)
+            prog_ev = next((x for x in evs if es_programacion_del_mall(x) and actividades(x, hoy)), None)
+            if prog_ev:     # «La Santa Misa» está en la programación y como evento aparte: en la lista, una sola vez
+                titulos = {normalizar(a["titulo"]) for a in actividades(prog_ev, hoy)}
+                evs = [x for x in evs if x is prog_ev or normalizar(x.name) not in titulos]
+            hechos["eventos_vigentes"] = ([ficha_para_lista(x, hoy) for x in evs]
+                                          or "no hay eventos programados por ahora")
+            prog = prog_ev.name if prog_ev else None
             otros = [x.name for x in evs if actividades(x, hoy) and not es_programacion_del_mall(x)]
             if prog or otros:
                 hechos["programas"] = (
-                    (f"«{prog}» es la programación del mes del centro comercial: de ella da TODAS las "
-                     "«actividades_que_faltan», una línea cada una con su día, hora y lugar exactos (sin omitir ninguna "
-                     "ni cambiar horas). " if prog else "") +
-                    (f"{', '.join('«' + o + '»' for o in otros)}: en la lista general va en UNA línea con sus fechas, "
-                     "el lugar y cuántas actividades faltan, y ofrece el programa completo. " if otros else "") +
-                    "Si una actividad ya está también como evento aparte, nómbrala una sola vez.")
+                    (f"«{prog}» es la programación del mes del centro comercial: van TODAS sus «actividades_que_faltan», "
+                     "una línea corta cada una, con el día y la hora tal cual. " if prog else "") +
+                    (f"{', '.join('«' + o + '»' for o in otros)}: en la lista general va en UNA sola línea (fechas, "
+                     "lugar y cuántas actividades faltan) y ofreces el programa completo. " if otros else ""))
             # Afiches: se envían solo los de los eventos que la respuesta termine nombrando (ver componer)
             afiches = {}
             for x in evs:
@@ -343,6 +401,7 @@ class Eventos(Flujo):
                 datos.adjuntos.append(Adjunto(tipo="imagen", url=programador[0], leyenda=programador[1]))
                 hechos["imagen"] = ("va adjunta UNA imagen: el programador completo del mes del centro comercial. No la "
                                     "describas ni hables de afiches; nombra en el texto todos los eventos.")
+            hechos["formato"] = FORMATO_LISTA
             from .la_mas_actual import _cercania_evento
             datos.meta["cercania"] = {x.name: _cercania_evento(x, hoy) for x in evs}
             if afiches and not programador:
