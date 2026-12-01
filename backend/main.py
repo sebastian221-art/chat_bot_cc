@@ -142,8 +142,8 @@ async def lifespan(app: FastAPI):
         tarea_sync = asyncio.create_task(_loop_sync())
         print(f"{GREEN}  ✓  Sincronizador web programado (todos los días a las {os.environ.get('SYNC_HORA', '3')}:00, hora Colombia){RESET}")
 
-        # Cartelera de Cinelandia siempre al día: si la de hoy no quedó cargada (la página falló a las 3 am, el
-        # servidor se reinició, etc.), se reintenta SOLO el cine cada 2 horas entre 7 am y 10 pm. Es liviano
+        # Cartelera de Cinelandia siempre al día: además de la sincronización de las 3 am, se revisa SOLO el cine
+        # cada 2 horas entre 7 am y 10 pm (y a los 3 minutos de arrancar). Es liviano
         # (unas pocas páginas, sin reindexar). Además Any no muestra horarios que no sean de hoy (flujos/cine.py).
         async def _loop_cine():
             from services.sincronizador import sincronizar_cine
@@ -156,9 +156,12 @@ async def lifespan(app: FastAPI):
                 if 7 <= ahora.hour < 22:
                     dbs = SessionLocal()
                     try:
-                        if frescura(dbs, ahora) != 0:
-                            r = await sincronizar_cine(dbs)
-                            print(f"  🎬  Cartelera reintentada: {r.get('peliculas', 0)} películas {r.get('errores') or ''}")
+                        # 01/12: siempre, no solo cuando no es de hoy. Así un cambio que el cine haga en el día (o una
+                        # corrección del lector) llega solo, sin que nadie oprima «Sincronizar web». Si la página falla
+                        # o viene vacía, se conserva la cartelera anterior.
+                        r = await sincronizar_cine(dbs)
+                        print(f"  🎬  Cartelera revisada: {r.get('peliculas', 0)} películas {r.get('errores') or ''} "
+                              f"(antes: {frescura(dbs, ahora)} días)")
                     except Exception as e:
                         print(f"{YELLOW}  ⚠  Reintento de cartelera falló: {e}{RESET}")
                     finally:
