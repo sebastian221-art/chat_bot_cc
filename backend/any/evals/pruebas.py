@@ -1270,6 +1270,40 @@ def test_cartelera_se_actualiza_sin_perder_posters():
         db.rollback()
 
 
+def test_cartelera_por_fecha_y_formato():
+    """01/12: «El Gato con Sombrero – 2:35, 2:30, 4:35» (la web trae horarios de varios días y se mezclaban) y
+    «Hechizo» 3D de las 6:40 p. m. desaparecía (2D y 3D son dos fichas con el mismo título y la segunda se botaba)."""
+    from any.conocimiento import cine_datos as cd
+    from models.cine_funcion import CineFuncion
+    from services.sincronizador import _guardar_cartelera, leer_cartelera
+
+    def ficha(pid, titulo, fmt, horas):
+        return (f'<div><a href="pelicula.php?id={pid}&fecha=20261201"><img alt="Póster de {titulo}" src="/p{pid}.jpg"></a>'
+                f'<a href="pelicula.php?id={pid}&fecha=20261201">{titulo}</a><span>FORMATO: {fmt} GENERO: X</span>'
+                + "".join(f'<a href="pelicula.php?id={pid}&fecha={f}">{h}</a>' for f, h in horas) + '</div>')
+    html = (ficha(1, "EL GATO CON SOMBRERO", "2D", [("20261201", "2:35 PM"), ("20261202", "2:30 PM"),
+                                                       ("20261202", "4:35 PM")])
+            + ficha(2, "HECHIZO: BIENVENIDOS A HEXE", "2D", [("20261201", "8:45 PM"), ("20261201", "2:30 PM"),
+                                                               ("20261201", "4:35 PM")])
+            + ficha(3, "HECHIZO: BIENVENIDOS A HEXE", "3D", [("20261201", "6:40 PM")]))
+    cart = leer_cartelera(html)
+    h = {(p["title"], p["formato"][:2]): p["horarios"] for p in cart["hoy"]}
+    assert h[("EL GATO CON SOMBRERO", "2D")] == ["2:35 PM"], h
+    assert h[("HECHIZO: BIENVENIDOS A HEXE", "2D")] == ["2:30 PM", "4:35 PM", "8:45 PM"], h
+    db = _db()
+    cine = cd.local_cine(db)
+    if not cine:
+        return
+    try:
+        db.query(CineFuncion).filter(CineFuncion.store_id == cine.id).delete()
+        _guardar_cartelera(db, cine.id, cart, [{}] * len(cart["hoy"]))
+        t = {f.title: f.showtimes for f in db.query(CineFuncion).filter(CineFuncion.store_id == cine.id)}
+        assert t["HECHIZO: BIENVENIDOS A HEXE"] == "2D: 2:30 PM, 4:35 PM, 8:45 PM; 3D: 6:40 PM", t
+        assert t["EL GATO CON SOMBRERO"] == "2:35 PM", t
+    finally:
+        db.rollback()
+
+
 def test_hilo_se_renueva_solo():
     """26/11: el hilo no se pega a temas viejos. Después de una pausa larga lo anterior no es contexto, y lo
     recordado (local, evento…) que no se vuelve a mencionar en 3 turnos se olvida solo."""

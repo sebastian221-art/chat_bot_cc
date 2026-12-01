@@ -125,6 +125,19 @@ def _url_poster(img) -> str:
     return ""
 
 
+def _minutos(h: str) -> int:
+    m = re.match(r"(\d{1,2}):(\d{2})\s*([AP])", h.upper())
+    if not m:
+        return 9999
+    hh, mm = int(m.group(1)) % 12, int(m.group(2))
+    return (hh + (12 if m.group(3) == "P" else 0)) * 60 + mm
+
+
+def _formato_corto(fmt: str) -> str:
+    m = re.search(r"\b([234]D|IMAX|4DX|VIP)\b", (fmt or "").upper())
+    return m.group(1) if m else ""
+
+
 def leer_cartelera(html: str) -> dict:
     """
     Devuelve {"hoy": [peliculas], "proximas": [peliculas], "fecha": "AAAAMMDD"}.
@@ -148,7 +161,7 @@ def leer_cartelera(html: str) -> dict:
             continue
         pid = m.group(1)
         g = grupos.setdefault(pid, {"id": pid, "textos": [], "horarios": [], "fechas": set(), "anchor": None, "alts": [],
-                                    "poster": ""})
+                                    "poster": "", "por_fecha": {}})
         for img in a.find_all("img"):
             alt = _limpiar(img.get("alt") or "")
             if alt and alt not in g["alts"]:
@@ -162,8 +175,14 @@ def leer_cartelera(html: str) -> dict:
         if not t:
             continue
         if RE_HORA.match(t):
-            if t.upper().replace(".", "") not in [h.upper().replace(".", "") for h in g["horarios"]]:
-                g["horarios"].append(t.upper().replace(".", ""))
+            h = t.upper().replace(".", "")
+            if h not in g["horarios"]:
+                g["horarios"].append(h)
+            # 01/12: cada hora con SU fecha. La página trae horarios de varios días y se mezclaban («El Gato con
+            # Sombrero: 2:35, 2:30, 4:35» cuando hoy era solo 2:35).
+            dia = g["por_fecha"].setdefault(fm.group(1) if fm else "", [])
+            if h not in dia:
+                dia.append(h)
         else:
             g["textos"].append(t)
             if _es_ficha(t) or g["anchor"] is None:
@@ -232,6 +251,12 @@ def leer_cartelera(html: str) -> dict:
     # Fecha "de hoy" = la más común entre las películas con horarios
     fechas_con_horario = [p["fecha"] for p in peliculas if p["horarios"] and p["fecha"]]
     hoy = max(set(fechas_con_horario), key=fechas_con_horario.count) if fechas_con_horario else ""
+    for p, g in zip(peliculas, [grupos[p["id"]] for p in peliculas]):
+        pf = g["por_fecha"]
+        if hoy and pf.get(hoy):
+            p["horarios"] = pf[hoy] + [h for h in pf.get("", []) if h not in pf[hoy]]
+            p["fecha"] = hoy
+        p["horarios"] = sorted(p["horarios"], key=_minutos)
     en_cartelera = [p for p in peliculas if p["horarios"] and (not hoy or p["fecha"] == hoy)]
     ids_hoy = {p["id"] for p in en_cartelera}
     proximas = [p for p in peliculas if p["id"] not in ids_hoy]
@@ -383,6 +408,21 @@ def _guardar_cartelera(db: Session, cine_id: int, cart: dict, fichas: list) -> d
     db.query(EntityPhoto).filter(EntityPhoto.entity_type == "cine_funcion",
                                  ~EntityPhoto.entity_id.in_(vivos or [-1])).delete(synchronize_session=False)
     vistas, nuevas, quitadas, posters = set(), 0, 0, 0
+    # 01/12: «Hechizo» 2D y «Hechizo» 3D son dos fichas en la web con el mismo título. Antes la segunda se
+    # descartaba (se perdía la función 3D de las 6:40 p. m.). Ahora se juntan: «2D: …; 3D: …».
+    por_titulo: dict = {}
+    for p, fx in zip(cart["hoy"], fichas):
+        por_titulo.setdefault(_clave_titulo(p["title"]), []).append((p, fx or {}))
+    horarios_juntos = {}
+    for clave_, grupo in por_titulo.items():
+        if len(grupo) > 1:
+            partes = []
+            for p, fx in grupo:
+                fmt = _formato_corto(p.get("formato") or fx.get("formato", ""))
+                hs = ", ".join(p["horarios"])
+                if hs:
+                    partes.append(f"{fmt}: {hs}" if fmt else hs)
+            horarios_juntos[clave_] = "; ".join(partes)
     for p, fx in zip(cart["hoy"], fichas):
         fx = fx or {}
         clasif = p["clasificacion"] or fx.get("clasificacion", "")
@@ -403,7 +443,7 @@ def _guardar_cartelera(db: Session, cine_id: int, cart: dict, fichas: list) -> d
             f = CineFuncion(store_id=cine_id, title=p["title"][:150])
             db.add(f)
             nuevas += 1
-        f.title, f.showtimes = p["title"][:150], ", ".join(p["horarios"])[:200]
+        f.title, f.showtimes = p["title"][:150], (horarios_juntos.get(clave) or ", ".join(p["horarios"]))[:200]
         f.description, f.is_premiere, f.active = desc.strip(), bool(p["estreno"]), True
         db.flush()
         if p.get("poster"):
