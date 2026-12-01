@@ -1485,6 +1485,60 @@ def test_evento_semanal_dentro_de_un_rango():
     assert ficha_evento(n, date(2026, 12, 16))["es_hoy"] is True
 
 
+def test_programador_del_mes():
+    """01/12: «Programación de diciembre en El Puente» (con el programador completo como afiche). En la lista general
+    de eventos y en «¿qué hay en diciembre?» el texto trae todos los eventos y la ÚNICA imagen es el programador; no
+    sale como un evento más ni «de pasada». Un evento concreto sigue con su afiche."""
+    import asyncio
+    from datetime import datetime
+    from types import SimpleNamespace as N
+    from any.config import ZONA_HORARIA
+    from any.flujos import novedades
+    from any.flujos.eventos import Eventos, es_programacion_del_mall
+    from any.nucleo import promociones
+    from any.nucleo.estado import EstadoSesion
+    from any.nucleo.tipos import Contexto, Decision
+    from any.nucleo.trazas import Traza
+    from models.event import Event
+    assert es_programacion_del_mall(N(name="Programación de diciembre en El Puente"))
+    assert es_programacion_del_mall(N(name="Programación de enero - Centro Comercial El Puente"))
+    assert not es_programacion_del_mall(N(name="Programa cultural de diciembre en la Casa del Libro"))
+    assert not es_programacion_del_mall(N(name="Novenas de Aguinaldo"))
+    db = _db()
+    dia = datetime(2026, 12, 2, 18, 0, tzinfo=ZONA_HORARIA)
+    prog = Event(name="Programación de diciembre en El Puente", date="01/12/2026 al 31/12/2026",
+                 location="Centro Comercial El Puente", description="Todo diciembre", photo_url="https://x/programador.jpg")
+    ev = Event(name="Prueba novenas del programador", date="02/12/2026", time="6:00 p. m.", location="Plazoleta",
+               description="prueba", photo_url="https://x/novenas.jpg")
+    db.add_all([prog, ev])
+    db.commit()
+
+    def ctx(msg, evento=None):
+        c = Contexto(db=db, telefono="prueba-prog", nombre="x", mensaje=msg, ahora=dia, historial=[],
+                     sesion_nueva=False, estado=EstadoSesion("prueba-prog"), traza=Traza("x", "x", "prueba"))
+        c.decision = Decision("eventos", {"evento": evento} if evento else {}, False, msg, "", "t")
+        return c
+    try:
+        d = asyncio.run(Eventos().reunir(ctx("¿qué eventos hay en diciembre?")))
+        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
+        nombres = [x["nombre"] for x in d.hechos["eventos_vigentes"]]
+        assert "Prueba novenas del programador" in nombres and prog.name not in nombres
+        assert not d.meta.get("afiches")
+        d = asyncio.run(Eventos().reunir(ctx("la programación de diciembre", evento=prog.name)))
+        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
+        assert "evento_pedido_no_encontrado" not in d.hechos
+        d = asyncio.run(Eventos().reunir(ctx("¿a qué hora son las novenas del programador?",
+                                             evento="Prueba novenas del programador")))
+        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/novenas.jpg"]
+        d = asyncio.run(novedades.reunir(ctx("¿Qué hay este mes en el mall?")))
+        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
+        assert all(not (t == "event" and i == prog.id) for t, i, *_ in promociones.vigentes(db, dia.date()))
+    finally:
+        for x in (prog, ev):
+            db.delete(x)
+        db.commit()
+
+
 # ── Mini corredor ─────────────────────────────────────────────────
 
 def main():

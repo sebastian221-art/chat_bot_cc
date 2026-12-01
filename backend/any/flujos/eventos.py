@@ -21,6 +21,24 @@ def eventos_vigentes(db, hoy) -> list:
     return sorted(evs, key=lambda e: (fecha_inicio(e.date) is None, fecha_inicio(e.date) or hoy, e.name))
 
 
+def es_programacion_del_mall(e) -> bool:
+    """01/12: «Programación de diciembre en El Puente» lleva el programador completo del mes como afiche. No es un
+    evento más: en las preguntas generales («¿qué eventos hay?», «¿qué hay en diciembre?») el texto trae todos los
+    eventos y la ÚNICA imagen es ese programador. Si preguntan por un evento concreto, va el afiche de ese evento."""
+    t = normalizar(getattr(e, "name", "") or "")
+    return bool(re.match(r"programacion\b", t) and re.search(r"\bel puente\b|\bcentro comercial\b", t))
+
+
+def programador_del_mes(db, evs) -> tuple | None:
+    """(url, nombre) del programador del mes vigente con afiche, o None."""
+    for e in evs:
+        if es_programacion_del_mall(e):
+            foto = foto_principal(db, "event", e.id, respaldo=e.photo_url)
+            if foto:
+                return foto, e.name
+    return None
+
+
 def evento_mencionado(evs: list, texto: str):
     pal = set(palabras(texto))
     mejor, puntaje = None, 0.0
@@ -196,7 +214,9 @@ class Eventos(Flujo):
         db, hoy = ctx.db, ctx.ahora.date()
         d = ctx.decision
         texto = f"{ctx.mensaje} {(d.consulta if d else '')} {(d.entidades.get('evento') if d else '') or ''}"
-        evs = eventos_vigentes(db, hoy)
+        todos = eventos_vigentes(db, hoy)
+        programador = programador_del_mes(db, todos)
+        evs = [x for x in todos if not es_programacion_del_mall(x)]
         e = evento_mencionado(evs, texto)
         recordado = ctx.estado.ultimas_entidades.get("evento")
         if not e and recordado and d and d.es_seguimiento:
@@ -220,15 +240,23 @@ class Eventos(Flujo):
                 if f:
                     afiches[x.name] = f
             datos.meta["afiches"] = afiches
+            if programador:
+                # 01/12: la imagen de la lista general es el programador completo del mes (ahí se ve todo)
+                datos.meta["afiches"] = {}
+                datos.adjuntos.append(Adjunto(tipo="imagen", url=programador[0], leyenda=programador[1]))
+                hechos["imagen"] = ("va adjunta UNA imagen: el programador completo del mes del centro comercial. No la "
+                                    "describas ni hables de afiches; nombra en el texto todos los eventos.")
             from .la_mas_actual import _cercania_evento
             datos.meta["cercania"] = {x.name: _cercania_evento(x, hoy) for x in evs}
-            if afiches:
+            if afiches and not programador:
                 # Antes decía «los afiches se envían aparte» y el modelo prometía «los afiches de ambos eventos»
                 # aunque solo uno tuviera afiche. Ahora sabe cuáles tienen, y no debe hablar de afiches.
                 hechos["eventos_con_afiche"] = sorted(afiches)
                 hechos["afiches"] = ("el sistema adjunta UN solo afiche de referencia (el del primer evento que "
                                      "nombres); no escribas nada sobre afiches ni imágenes en la respuesta")
             nombre = d.entidades.get("evento") if d else None
+            if nombre and programador and normalizar(nombre) == normalizar(programador[1]):
+                nombre = None       # pidió «la programación de diciembre»: es esta lista con el programador
             if nombre:
                 hechos["evento_pedido_no_encontrado"] = nombre
         return datos

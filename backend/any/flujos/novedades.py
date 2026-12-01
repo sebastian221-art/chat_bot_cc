@@ -69,8 +69,13 @@ async def reunir(ctx) -> Datos:
         "datos: no copies la respuesta anterior. Al final, una línea: si quiere más de alguno, que te diga cuál.")
     datos.meta["sin_promo"] = True
     datos.meta["sin_listas_anteriores"] = True
-    la_mas_actual.poner(datos, la_mas_actual.elegir(ctx.db, hoy, eventos=evs, sorteos=sorteos, promos=promos),
-                        len(evs) + len(sorteos) + len(promos))
+    from .eventos import es_programacion_del_mall, programador_del_mes
+    from ..nucleo.tipos import Adjunto
+    programador = programador_del_mes(ctx.db, evs)          # 01/12: si hay programador del mes, es la imagen
+    evs = [e for e in evs if not es_programacion_del_mall(e)]
+    foto = (Adjunto(tipo="imagen", url=programador[0], leyenda=programador[1]) if programador else
+            la_mas_actual.elegir(ctx.db, hoy, eventos=evs, sorteos=sorteos, promos=promos))
+    la_mas_actual.poner(datos, foto, len(evs) + len(sorteos) + len(promos))
     datos.hechos.pop("como_ofrecer_mas", None)   # ya va en como_responder
     datos.entidades = {}
     return datos
