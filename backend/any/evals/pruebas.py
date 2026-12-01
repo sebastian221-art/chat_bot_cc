@@ -1486,31 +1486,70 @@ def test_evento_semanal_dentro_de_un_rango():
 
 
 def test_programador_del_mes():
-    """01/12: «Programación de diciembre en El Puente» (con el programador completo como afiche). En la lista general
-    de eventos y en «¿qué hay en diciembre?» el texto trae todos los eventos y la ÚNICA imagen es el programador; no
-    sale como un evento más ni «de pasada». Un evento concreto sigue con su afiche."""
+    """01/12: «Programación de diciembre en El Puente» es UN evento con todas las actividades del mes (una por línea,
+    como la Casa del Libro) y el programador completo como afiche. El código calcula cuáles faltan, encuentra la
+    actividad que piden («las novenas») y, si la respuesta da el programa y se salta una actividad u hora, la agrega."""
     import asyncio
-    from datetime import datetime
+    from datetime import date, datetime
     from types import SimpleNamespace as N
     from any.config import ZONA_HORARIA
     from any.flujos import novedades
-    from any.flujos.eventos import Eventos, es_programacion_del_mall
-    from any.nucleo import promociones
+    from any.flujos.eventos import Eventos, actividades, es_programacion_del_mall, evento_mencionado, ficha_evento
     from any.nucleo.estado import EstadoSesion
     from any.nucleo.tipos import Contexto, Decision
     from any.nucleo.trazas import Traza
+    from any3.harness import _eventos_completos
+    from any.flujos.base import Datos
     from models.event import Event
     assert es_programacion_del_mall(N(name="Programación de diciembre en El Puente"))
-    assert es_programacion_del_mall(N(name="Programación de enero - Centro Comercial El Puente"))
     assert not es_programacion_del_mall(N(name="Programa cultural de diciembre en la Casa del Libro"))
-    assert not es_programacion_del_mall(N(name="Novenas de Aguinaldo"))
+    desc = ("Programación de diciembre. Actividades:\n"
+            "• Todo diciembre, desde las 5:30 p. m. — Noches llenas de Luz y Color: alumbrado.\n"
+            "• Sáb 05/12, 12/12, 19/12 y 26/12, 6:00 p. m. a 8:00 p. m. — Cine 5 Estrellas Navideño: Teatrino.\n"
+            "• Del mar 15/12 al mié 23/12, 6:00 p. m. — Novenas de Aguinaldo: Plazoleta Guanentá.\n"
+            "• Mié 02/12, 7:00 p. m. — Prueba que ya pasó: x.\n"
+            "• Hasta el 31/01/2027 — El Latido Millonario: facturas.\n"
+            "• Desde el mar 15/12 — Horario de temporada navideña: 10 a 9.\n"
+            "Mayor información: 317 432 0138.")
+    ev = N(name="Programación de diciembre en El Puente", date="01/12/2026 al 31/12/2026", time="Según la actividad",
+           location="Centro Comercial El Puente", description=desc, id=1)
+    est = {a["titulo"]: a["estado"] for a in actividades(ev, date(2026, 12, 16))}
+    assert est == {"Noches llenas de Luz y Color": "vigente", "Cine 5 Estrellas Navideño": "próxima",
+                   "Novenas de Aguinaldo": "hoy", "Prueba que ya pasó": "ya pasó", "El Latido Millonario": "hoy",
+                   "Horario de temporada navideña": "hoy"}, est
+    assert actividades(ev, date(2026, 12, 5))[1]["estado"] == "hoy"
+    f = ficha_evento(ev, date(2026, 12, 16))
+    assert "•" not in f["descripcion"] and "317 432 0138" in f["descripcion"]
+    assert any(a.startswith("HOY · ") and "Novenas" in a for a in f["actividades_que_faltan"])
+    assert f["actividades_que_ya_pasaron"] == ["Mié 02/12, 7:00 p. m. — Prueba que ya pasó: x."]
+    otro = N(name="Feria Navideña", description="Decoración.", date="18/12/2026", id=2)
+    assert evento_mencionado([otro, ev], "¿a qué hora son las novenas?") is ev
+    assert evento_mencionado([otro, ev], "¿dónde es la feria navideña?") is otro
+    assert evento_mencionado([otro, ev], "¿qué hay de comer?") is None
+    # el código agrega lo que la respuesta se saltó (con su hora), sin duplicar lo que sí dijo
+    d = Datos(hechos={"evento": f})
+    t = ("• Cine 5 Estrellas Navideño: sábados 19 y 26/12, 6:00 p. m.\n• Novenas de Aguinaldo: hoy, 6 p. m.\n"
+         "• Noches llenas de Luz y Color: desde las 5:30 p. m.\n• Latido Millonario: hasta el 31/01/2027\n¿Algo más?")
+    out = _eventos_completos(d, t)
+    assert out.count("Horario de temporada") == 1 and out.count("Cine 5") == 1 and out.count("Novenas") == 1, out
+    assert out.strip().endswith("¿Algo más?")
+    cdl = {"actividades_que_faltan": ["Mié 02/12, 5:30 p. m. — Cineforo: «Las Bravas».",
+                                      "Mié 09/12, 5:30 p. m. — Cineforo: «Retrospectiva Social».",
+                                      "Jue 10/12, 4:30 p. m. — Lanzamiento de página web: x.",
+                                      "Vie 11/12, 4:30 p. m. — Recital poético «El eco de Ellas»: x."]}
+    t3 = ("• Mié 2/12, 5:30 p. m. – Cineforo «Las Bravas»\n• Jue 10/12, 4:30 p. m. – Lanzamiento de página web\n"
+          "• Vie 11/12, 4:30 p. m. – Recital «El eco de Ellas»")
+    o3 = _eventos_completos(Datos(hechos={"evento": cdl}), t3)
+    assert o3.count("Cineforo") == 2 and "Retrospectiva" in o3 and o3.count("Recital") == 1, o3
+    t2 = "Las *Novenas de Aguinaldo* son hoy a las 6:00 p. m. en la Plazoleta Guanentá."
+    assert _eventos_completos(d, t2) == t2          # preguntó por UNA actividad: no se le pega el programa
     db = _db()
-    dia = datetime(2026, 12, 2, 18, 0, tzinfo=ZONA_HORARIA)
-    prog = Event(name="Programación de diciembre en El Puente", date="01/12/2026 al 31/12/2026",
-                 location="Centro Comercial El Puente", description="Todo diciembre", photo_url="https://x/programador.jpg")
-    ev = Event(name="Prueba novenas del programador", date="02/12/2026", time="6:00 p. m.", location="Plazoleta",
-               description="prueba", photo_url="https://x/novenas.jpg")
-    db.add_all([prog, ev])
+    dia = datetime(2026, 12, 16, 18, 0, tzinfo=ZONA_HORARIA)
+    prog = Event(name=ev.name, date=ev.date, time=ev.time, location=ev.location, description=desc,
+                 photo_url="https://x/programador.jpg")
+    feria = Event(name="Prueba feria del programador", date="18/12/2026", location="Lobby", description="prueba",
+                  photo_url="https://x/feria.jpg")
+    db.add_all([prog, feria])
     db.commit()
 
     def ctx(msg, evento=None):
@@ -1519,22 +1558,21 @@ def test_programador_del_mes():
         c.decision = Decision("eventos", {"evento": evento} if evento else {}, False, msg, "", "t")
         return c
     try:
-        d = asyncio.run(Eventos().reunir(ctx("¿qué eventos hay en diciembre?")))
-        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
-        nombres = [x["nombre"] for x in d.hechos["eventos_vigentes"]]
-        assert "Prueba novenas del programador" in nombres and prog.name not in nombres
-        assert not d.meta.get("afiches")
-        d = asyncio.run(Eventos().reunir(ctx("la programación de diciembre", evento=prog.name)))
-        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
-        assert "evento_pedido_no_encontrado" not in d.hechos
-        d = asyncio.run(Eventos().reunir(ctx("¿a qué hora son las novenas del programador?",
-                                             evento="Prueba novenas del programador")))
-        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/novenas.jpg"]
-        d = asyncio.run(novedades.reunir(ctx("¿Qué hay este mes en el mall?")))
-        assert [a.url for a in d.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
-        assert all(not (t == "event" and i == prog.id) for t, i, *_ in promociones.vigentes(db, dia.date()))
+        r = asyncio.run(Eventos().reunir(ctx("¿qué eventos hay en diciembre?")))
+        assert [a.url for a in r.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
+        assert prog.name in [x["nombre"] for x in r.hechos["eventos_vigentes"]] and "programas" in r.hechos
+        r = asyncio.run(Eventos().reunir(ctx("¿a qué hora son las novenas?")))
+        assert r.hechos["evento"]["nombre"] == prog.name and "como_responder" in r.hechos
+        assert [a.url for a in r.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
+        r = asyncio.run(Eventos().reunir(ctx("¿cuándo es la feria del programador?", evento=feria.name)))
+        assert [a.url for a in r.adjuntos if a.tipo == "imagen"] == ["https://x/feria.jpg"]
+        r = asyncio.run(novedades.reunir(ctx("¿Qué hay este mes en el mall?")))
+        assert [a.url for a in r.adjuntos if a.tipo == "imagen"] == ["https://x/programador.jpg"]
+        from any3.directorio import construir
+        linea = next(l for l in construir(db, dia.date()).texto.split("\n") if prog.name in l)
+        assert "PROGRAMACIÓN DEL MES" in linea and "Novenas de Aguinaldo" in linea and "ya pasó" not in linea
     finally:
-        for x in (prog, ev):
+        for x in (prog, feria):
             db.delete(x)
         db.commit()
 

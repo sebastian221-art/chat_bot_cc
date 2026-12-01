@@ -62,17 +62,16 @@ async def reunir(ctx) -> Datos:
     datos.hechos["como_responder"] = (
         "El cliente pregunta qué hay en el centro comercial (en general o en un periodo). Responde en tres bloques "
         "cortos, cada uno con su título en negrita: *Eventos* (todos los de «eventos_vigentes» que faltan en el periodo "
-        "que pide, una línea cada uno con su fecha), *Sorteos* (una línea cada uno, con el registro de facturas) y "
+        "que pide, una línea cada uno con su fecha; los programas con varias actividades, como dice «programas»), *Sorteos* (una línea cada uno, con el registro de facturas) y "
         "*Promociones* (UNA línea por local con su resumen de «promociones_por_local» tal cual; puedes acortar las "
         "palabras, no quitar promociones). No omitas ninguno y no agregues nada que no esté en estos datos (ni de "
         "mensajes anteriores). Aunque ya lo hayas respondido antes en la conversación, ármalo de nuevo con ESTOS "
         "datos: no copies la respuesta anterior. Al final, una línea: si quiere más de alguno, que te diga cuál.")
     datos.meta["sin_promo"] = True
     datos.meta["sin_listas_anteriores"] = True
-    from .eventos import es_programacion_del_mall, programador_del_mes
+    from .eventos import programador_del_mes
     from ..nucleo.tipos import Adjunto
     programador = programador_del_mes(ctx.db, evs)          # 01/12: si hay programador del mes, es la imagen
-    evs = [e for e in evs if not es_programacion_del_mall(e)]
     foto = (Adjunto(tipo="imagen", url=programador[0], leyenda=programador[1]) if programador else
             la_mas_actual.elegir(ctx.db, hoy, eventos=evs, sorteos=sorteos, promos=promos))
     la_mas_actual.poner(datos, foto, len(evs) + len(sorteos) + len(promos))

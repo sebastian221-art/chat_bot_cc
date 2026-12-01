@@ -155,13 +155,15 @@ def construir(db, hoy=None, compacto: bool = False) -> Directorio:
 
     ev_lineas, so_lineas, pr_lineas = [], [], []
     try:
-        from any.flujos.eventos import es_programacion_del_mall, eventos_vigentes
+        from any.flujos.eventos import actividades, es_programacion_del_mall, eventos_vigentes
         for e in eventos_vigentes(db, hoy):
             id_ = f"E{e.id}"
             d.eventos[id_] = _copia(e)
-            if es_programacion_del_mall(e):     # 01/12: no es un evento más; es la lista de todos con su programador
-                ev_lineas.append(f"{id_} | {e.name} | {e.date or ''} | PROGRAMADOR DEL MES: elegirlo da la lista de "
-                                 "TODOS los eventos con la imagen del programador completo")
+            acts = actividades(e, hoy)
+            if acts:     # 01/12: programa (Casa del Libro, programación del mes): el cerebro ve qué actividades trae
+                tipo = "PROGRAMACIÓN DEL MES del centro comercial" if es_programacion_del_mall(e) else "PROGRAMA"
+                ev_lineas.append(f"{id_} | {e.name} | {e.date or ''} | {e.location or ''} | {tipo}; actividades: "
+                                 + "; ".join(dict.fromkeys(a["titulo"] for a in acts if a["estado"] != "ya pasó")))
                 continue
             ev_lineas.append(" | ".join(x for x in [id_, e.name, e.date or "", e.time or "", e.location or "",
                                                      _corto(e.description or "", 160)] if x))

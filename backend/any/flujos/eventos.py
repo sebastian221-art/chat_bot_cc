@@ -22,9 +22,9 @@ def eventos_vigentes(db, hoy) -> list:
 
 
 def es_programacion_del_mall(e) -> bool:
-    """01/12: «Programación de diciembre en El Puente» lleva el programador completo del mes como afiche. No es un
-    evento más: en las preguntas generales («¿qué eventos hay?», «¿qué hay en diciembre?») el texto trae todos los
-    eventos y la ÚNICA imagen es ese programador. Si preguntan por un evento concreto, va el afiche de ese evento."""
+    """01/12: «Programación de diciembre en El Puente» es UN evento con todas las actividades del mes (una por línea,
+    como el programa de la Casa del Libro) y el programador completo como afiche. En las preguntas generales («¿qué
+    eventos hay?», «¿qué hay en diciembre?») la ÚNICA imagen es ese programador."""
     t = normalizar(getattr(e, "name", "") or "")
     return bool(re.match(r"programacion\b", t) and re.search(r"\bel puente\b|\bcentro comercial\b", t))
 
@@ -39,6 +39,67 @@ def programador_del_mes(db, evs) -> tuple | None:
     return None
 
 
+_LINEA_ACT = re.compile(r"^\s*[•·]\s*(.+)$")
+_DM = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b")
+
+
+def _fechas_de_linea(linea: str, base) -> list:
+    """Fechas «dd/mm» o «dd/mm/aaaa» de una línea del programa (el año sale de la fecha del evento)."""
+    from datetime import date
+    out = []
+    for d, m, a in _DM.findall(linea):
+        try:
+            anio = int(a) + (2000 if a and len(a) == 2 else 0) if a else base.year + (1 if int(m) < base.month else 0)
+            out.append(date(anio, int(m), int(d)))
+        except ValueError:
+            pass
+    return out
+
+
+def titulo_actividad(linea: str) -> str:
+    """«• Vie 18/12, 7:00 p. m. — Cheers Runners: …» → «Cheers Runners»."""
+    t = linea.split("—", 1)[1] if "—" in linea else linea
+    titulo = re.split(r"[:.(]", t.strip(), 1)[0].strip()
+    return titulo + "»" if titulo.count("«") > titulo.count("»") else titulo
+
+
+def actividades(e, hoy) -> list[dict] | None:
+    """Un evento con programa (líneas «• …»): cada actividad con su estado calculado por el código, para que no se
+    salte ninguna ni se den las que ya pasaron como próximas. None si el evento no tiene programa."""
+    lineas = [m.group(1).strip() for m in map(_LINEA_ACT.match, (e.description or "").split("\n")) if m]
+    if len(lineas) < 2:
+        return None
+    inicio, fin = fecha_inicio(e.date) or hoy, None
+    from ..conocimiento.vigencia import fecha_final
+    fin = fecha_final(e.date) or inicio
+    out = []
+    for ln in lineas:
+        f = _fechas_de_linea(ln, inicio)
+        t = normalizar(ln.split("—", 1)[0] if "—" in ln else ln)
+        if not f:
+            estado = "vigente"
+        else:
+            if len(f) == 1 and re.search(r"\bdesde\b", t):
+                desde, hasta = f[0], fin
+            elif len(f) == 1 and re.search(r"\bhasta\b", t):
+                desde, hasta = inicio, f[0]
+            elif len(f) == 2 and re.search(r"\bal\b", t):
+                desde, hasta = min(f), max(f)
+            else:
+                desde, hasta = None, None
+            if desde:
+                estado = "ya pasó" if hasta < hoy else ("hoy" if desde <= hoy else "próxima")
+            else:
+                estado = "ya pasó" if max(f) < hoy else ("hoy" if hoy in f else "próxima")
+        out.append({"actividad": ln, "titulo": titulo_actividad(ln), "estado": estado})
+    return out
+
+
+_GENERICAS = {"total", "navideno", "navidena", "navidad", "diciembre", "noche", "noches", "programa", "horario",
+              "horarios", "temporada", "evento", "eventos", "libro", "lanzamiento", "recital", "poetico", "centro",
+              "comercial", "puente", "llenas", "estrellas"}
+
+
 def evento_mencionado(evs: list, texto: str):
     pal = set(palabras(texto))
     mejor, puntaje = None, 0.0
@@ -49,11 +110,29 @@ def evento_mencionado(evs: list, texto: str):
         p = sum(1 for c in claves if c in pal) / len(claves)
         if p > puntaje:
             mejor, puntaje = e, p
-    return mejor if puntaje >= 0.5 else None
+    if puntaje >= 0.5:
+        return mejor
+    # 01/12: «¿a qué hora son las novenas?» → la actividad está dentro de la programación del mes
+    from datetime import date
+    for e in evs:
+        for a in actividades(e, date.today()) or []:
+            claves = [p for p in palabras(a["titulo"]) if len(p) >= 4 and p not in {"para", "todo", "todos", "desde"}]
+            if any(c in pal and c not in _GENERICAS for c in claves):
+                return e
+    return None
 
 
 def ficha_evento(e, hoy) -> dict:
     d = {"nombre": e.name, "fecha": e.date, "hora": e.time, "lugar": e.location, "descripcion": e.description}
+    acts = actividades(e, hoy)
+    if acts:
+        # 01/12: el programa va calculado por el código (cuáles son hoy, cuáles faltan, cuáles ya pasaron)
+        d["descripcion"] = "\n".join(l for l in (e.description or "").split("\n") if not _LINEA_ACT.match(l)).strip()
+        d["actividades_que_faltan"] = [("HOY · " if a["estado"] == "hoy" else "") + a["actividad"]
+                                       for a in acts if a["estado"] != "ya pasó"]
+        pasadas = [a["actividad"] for a in acts if a["estado"] == "ya pasó"]
+        if pasadas:
+            d["actividades_que_ya_pasaron"] = pasadas
     faltan = dias_para(e.date, hoy)
     if faltan is not None:
         d["dias_para_el_evento"] = faltan
@@ -216,7 +295,7 @@ class Eventos(Flujo):
         texto = f"{ctx.mensaje} {(d.consulta if d else '')} {(d.entidades.get('evento') if d else '') or ''}"
         todos = eventos_vigentes(db, hoy)
         programador = programador_del_mes(db, todos)
-        evs = [x for x in todos if not es_programacion_del_mall(x)]
+        evs = todos
         e = evento_mencionado(evs, texto)
         recordado = ctx.estado.ultimas_entidades.get("evento")
         if not e and recordado and d and d.es_seguimiento:
@@ -228,11 +307,29 @@ class Eventos(Flujo):
         if e:
             hechos["evento"] = ficha_evento(e, hoy)
             datos.entidades["evento"] = e.name
+            if hechos["evento"].get("actividades_que_faltan") is not None:
+                hechos["como_responder"] = (
+                    "Este evento es un PROGRAMA con varias actividades («actividades_que_faltan», ya calculadas: las que "
+                    "dicen HOY son hoy). Si el cliente pregunta por UNA actividad (las novenas, el cine, Cheers "
+                    "Runners…), responde esa con su día, hora y lugar EXACTOS de su línea y sus detalles. Si pregunta "
+                    "por el programa o qué hay, da TODAS las que faltan, una línea cada una con su día, hora y nombre, "
+                    "sin resumir, sin omitir ninguna y sin cambiar horas ni fechas. Las que ya pasaron no se listan "
+                    "(como mucho, una frase). La imagen del programa va adjunta: no la describas.")
             foto = foto_principal(db, "event", e.id, respaldo=e.photo_url)
             if foto:
                 datos.adjuntos.append(Adjunto(tipo="imagen", url=foto, leyenda=e.name))
         else:
             hechos["eventos_vigentes"] = [ficha_evento(x, hoy) for x in evs] or "no hay eventos programados por ahora"
+            prog = next((x.name for x in evs if es_programacion_del_mall(x) and actividades(x, hoy)), None)
+            otros = [x.name for x in evs if actividades(x, hoy) and not es_programacion_del_mall(x)]
+            if prog or otros:
+                hechos["programas"] = (
+                    (f"«{prog}» es la programación del mes del centro comercial: de ella da TODAS las "
+                     "«actividades_que_faltan», una línea cada una con su día, hora y lugar exactos (sin omitir ninguna "
+                     "ni cambiar horas). " if prog else "") +
+                    (f"{', '.join('«' + o + '»' for o in otros)}: en la lista general va en UNA línea con sus fechas, "
+                     "el lugar y cuántas actividades faltan, y ofrece el programa completo. " if otros else "") +
+                    "Si una actividad ya está también como evento aparte, nómbrala una sola vez.")
             # Afiches: se envían solo los de los eventos que la respuesta termine nombrando (ver componer)
             afiches = {}
             for x in evs:

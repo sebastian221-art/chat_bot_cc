@@ -85,10 +85,7 @@ def vigentes(db, hoy: date) -> list[tuple]:
         nombres = [l.nombre for l in locales(db)]
     except Exception:
         nombres = []
-    from ..flujos.eventos import es_programacion_del_mall
     for e in db.query(Event).all():
-        if es_programacion_del_mall(e):
-            continue        # el programador del mes no se ofrece «de pasada»: ya lo son sus eventos uno por uno
         if vigente(e.date, hoy):
             ini = fecha_inicio(e.date)
             cuando = None

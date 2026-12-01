@@ -499,12 +499,68 @@ def _limpiar_formato(t: str, es_lista: bool = True) -> str:
     return limpio
 
 
+_HORA = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(?:a|p)\.?\s*m\b")
+
+
+def _clave_actividad(act: str) -> str:
+    from any.flujos.eventos import titulo_actividad
+    return next((w for w in normalizar(titulo_actividad(act)).split() if len(w) >= 4), "")
+
+
+def _actividad_esta(act: str, lineas_txt: list[str], repetidas: set = frozenset()) -> bool:
+    """¿La respuesta nombra esta actividad del programa con su hora y su día? (01/12: «no se salte horarios»)."""
+    clave = _clave_actividad(act)
+    if not clave:
+        return True
+    cabeza = normalizar(act.split("—", 1)[0])
+    h = _HORA.search(cabeza)
+    dias = {int(x) for x in re.findall(r"\b(\d{1,2})/\d{1,2}", cabeza)}
+    for l in lineas_txt:
+        if clave not in l:
+            continue
+        if h:
+            hh, mm = h.group(1), h.group(2) or "00"
+            if not (f"{hh}:{mm}" in l or (mm == "00" and re.search(rf"\b{hh}\s*(?:a|p)\b", l))):
+                continue
+        if clave in repetidas and dias and not any(re.search(rf"\b0?{x}\b", l) for x in dias):
+            continue
+        return True
+    return False
+
+
+def _programa_completo(ficha: dict, texto: str, siempre: bool) -> str:
+    """Si la respuesta da el programa (o es la programación del mes en la lista general) y le falta alguna actividad
+    con su hora, el código la agrega tal cual está en los datos."""
+    acts = [a[len("HOY · "):] if a.startswith("HOY · ") else a for a in ficha.get("actividades_que_faltan") or []]
+    if not acts or not texto:
+        return texto
+    lineas_txt = [normalizar(l) for l in texto.split("\n")]
+    claves = [_clave_actividad(a) for a in acts]
+    repetidas = {c for c in claves if claves.count(c) > 1}      # «Cineforo» dos veces: ahí también cuenta el día
+    faltan = [a for a in acts if not _actividad_esta(a, lineas_txt, repetidas)]
+    if not faltan or (not siempre and len(acts) - len(faltan) < max(2, len(acts) // 2)):
+        return texto
+    nuevas = [f"• {a}" for a in faltan]
+    lineas = texto.split("\n")
+    ult = max((i for i, l in enumerate(lineas) if l.lstrip().startswith("•")), default=None)
+    if ult is None:
+        return texto.rstrip() + "\n\n" + "\n".join(nuevas)
+    return "\n".join(lineas[:ult + 1] + nuevas + lineas[ult + 1:])
+
+
 def _eventos_completos(datos: Datos, texto: str) -> str:
     """12/11: en «¿qué eventos hay este mes?» se le pasó el Blackweekend. Si la respuesta es la lista general de
     eventos y alguno no aparece, el código lo agrega con sus datos (nunca se pierde uno)."""
+    from any.flujos.eventos import es_programacion_del_mall
+    uno = datos.hechos.get("evento")
+    if isinstance(uno, dict) and uno.get("actividades_que_faltan"):
+        return _programa_completo(uno, texto, siempre=False)
     evs = datos.hechos.get("eventos_vigentes")
-    if not isinstance(evs, list) or datos.hechos.get("evento") or not texto:
+    if not isinstance(evs, list) or uno or not texto:
         return texto
+    for e in evs:
+        if e.get("actividades_que_faltan") and es_programacion_del_mall(type("E", (), {"name": e.get("nombre")})):
+            texto = _programa_completo(e, texto, siempre=True)
     plano = normalizar(texto)
     faltan = []
     for e in evs:
