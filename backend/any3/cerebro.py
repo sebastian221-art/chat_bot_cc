@@ -246,9 +246,33 @@ async def elegir(ctx, d: Directorio) -> Eleccion:
     from any.conocimiento.texto import normalizar as _nz
     if e.tambien_producto and re.search(r"\btennis\b", _nz(ctx.mensaje)) and "italy" not in _nz(ctx.mensaje):
         e.tambien_producto = ""     # 26/11: «tennis» con doble n es SOLO la tienda Tennis (no vende calzado)
+    _cine_del_mall(ctx, d, e, _nz)
     if not e.es_local_concreto and (e.accion == "locales" or (e.accion == "no_hay" and getattr(ctx, "_any3_seguras", []))):
         await revisar_lista(ctx, d, e)
     return e
+
+
+_CINE_MALL = re.compile(r"\b(5|cinco) estrellas\b|\bbajo las estrellas\b|\bteatrino\b|\bcine (al aire libre|navide[nñ]\w*|"
+                        r"gratis|familiar)\b|\bpeliculas? (gratis|al aire libre|navide[nñ]\w*)\b")
+
+
+def es_cine_del_mall(t: str) -> bool:
+    return bool(_CINE_MALL.search(t)) and not re.search(r"\bcinelandia\b|\bcartelera\b|\bboletas?\b|\bmultiplex\b", t)
+
+
+def _cine_del_mall(ctx, d, e, _nz) -> None:
+    """02/12: «Cine 5 estrellas» (o «cine bajo las estrellas») es una actividad GRATIS del centro comercial en el
+    Teatrino, dentro de la programación del mes; NO es la cartelera de Cinelandia. Si el cerebro lo manda a «cine» (o
+    no lo encuentra), se corrige al evento que lo trae."""
+    t = _nz(ctx.mensaje)
+    if not es_cine_del_mall(t) or e.accion in ("eventos", "emergencia_queja", "administracion"):
+        return
+    for ide, ev in (d.eventos or {}).items():
+        if re.search(r"estrellas|teatrino", _nz(f"{ev.name} {ev.description or ''}")):
+            ctx.traza.alerta(f"«{ctx.mensaje[:60]}» es el cine del centro comercial (Teatrino), no Cinelandia: "
+                             f"{e.accion} → eventos {ide}")
+            e.accion, e.ids_eventos = "eventos", [ide]
+            return
 
 
 _NO_CABEZA = {"quiero", "busco", "necesito", "donde", "venden", "hay", "tienda", "tiendas", "local", "locales",

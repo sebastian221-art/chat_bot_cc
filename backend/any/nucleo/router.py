@@ -163,6 +163,12 @@ async def decidir(ctx: Contexto) -> Decision:
         return Decision("torre_medica" if loc.es_torre else "locales", {"local": loc.nombre}, False, ctx.mensaje,
                         f"el mensaje es el nombre del local «{loc.nombre}»", "regla")
 
+    # 2d'. «Cine 5 estrellas» / «cine bajo las estrellas» / el cine gratis del Teatrino: actividad del centro
+    #      comercial (programación del mes), no la cartelera de Cinelandia (02/12)
+    from any3.cerebro import es_cine_del_mall
+    if not ctx.estado.flujo_activo and es_cine_del_mall(normalizar(ctx.mensaje)):
+        return Decision("eventos", {}, False, ctx.mensaje, "cine del centro comercial en el Teatrino", "regla")
+
     # 2e. Seguros, SOAT, pólizas: se buscan en todo el directorio (el modelo lo mandaba a la Torre Médica,
     #     que solo mira consultorios y no vio a Gopass, que hace el trámite del SOAT)
     if not ctx.estado.flujo_activo and re.search(r"\b(seguros|soat|polizas?|aseguradoras?)\b|\b(vend|compr|sac|pag)\w* (un |el )?seguro\b",

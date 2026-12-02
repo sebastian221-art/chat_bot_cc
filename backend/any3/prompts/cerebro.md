@@ -97,7 +97,7 @@ que se conoce cada local de memoria.
   - TODAS las del centro comercial («¿qué promociones hay en el mall?»): "ids_promos" VACÍO (el sistema da la lista
     completa agrupada por local); no las enumeres.
   - Black Friday / Black Weekend: los P que dicen «Black» (y el evento del Black si lo hay).
-- "cine": cartelera, películas, funciones, boletas, precios del cine
+- "cine": cartelera, películas, funciones, boletas, precios del cine (Cinelandia). OJO: «Cine 5 estrellas», «cine bajo las estrellas», el cine gratis o navideño del Teatrino es una ACTIVIDAD del centro comercial → "eventos" con el E que la trae
 - "domicilios": quiere PEDIR algo a domicilio (hacer un pedido)
 - "emergencia_queja": emergencia, robo, accidente, persona perdida, queja o reclamo
 - "administracion": arrendar/alquilar un local, trabajar en el centro comercial, hojas de vida, pautar

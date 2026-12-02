@@ -1326,6 +1326,29 @@ def test_cine_horarios_los_revisa_el_codigo():
     assert horarios_exactos(uno, cart) == uno
 
 
+def test_cine_5_estrellas_es_del_mall():
+    """02/12: «Cine 5 estrellas» / «cine bajo las estrellas» es una actividad gratis del centro comercial en el
+    Teatrino (dentro de la programación del mes), no la cartelera de Cinelandia."""
+    from types import SimpleNamespace as N
+    from any.conocimiento.texto import normalizar
+    from any3.cerebro import _cine_del_mall, es_cine_del_mall
+    for m in ("¿Qué es el cine 5 estrellas?", "cine bajo las estrellas", "¿qué película dan en el teatrino?",
+              "¿hay cine gratis el sábado?", "película navideña gratis"):
+        assert es_cine_del_mall(normalizar(m)), m
+    for m in ("¿qué películas hay en cine?", "cartelera de hoy", "¿Cinelandia tiene películas navideñas?",
+              "boletas para cine gratis"):
+        assert not es_cine_del_mall(normalizar(m)), m
+    prog = N(name="Programación de diciembre en El Puente", description="• Sáb 05/12 — Cine 5 Estrellas: Teatrino.")
+    d = N(eventos={"E1": N(name="Feria Navideña", description="x"), "E2": prog})
+    alertas = []
+    e = N(accion="cine", ids_eventos=[])
+    _cine_del_mall(N(mensaje="¿Qué es el cine 5 estrellas?", traza=N(alerta=alertas.append)), d, e, normalizar)
+    assert (e.accion, e.ids_eventos) == ("eventos", ["E2"]) and alertas
+    e = N(accion="cine", ids_eventos=[])
+    _cine_del_mall(N(mensaje="cartelera de hoy", traza=N(alerta=alertas.append)), d, e, normalizar)
+    assert e.accion == "cine"
+
+
 def test_hilo_se_renueva_solo():
     """26/11: el hilo no se pega a temas viejos. Después de una pausa larga lo anterior no es contexto, y lo
     recordado (local, evento…) que no se vuelve a mencionar en 3 turnos se olvida solo."""
