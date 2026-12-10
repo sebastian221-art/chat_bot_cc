@@ -297,6 +297,16 @@ def _nombres_de_los_datos(ctx: Contexto) -> set[str]:
     return out
 
 
+def _texto_de_los_datos(ctx: Contexto) -> str:
+    """Todo lo que llegó en los datos del turno, normalizado (para saber si algo que escribió la IA está ahí)."""
+    import json
+    partes = []
+    for p in getattr(getattr(ctx, "traza", None), "pasos", []) or []:
+        if p.get("paso") == "datos_reunidos" and isinstance(p.get("detalle"), dict):
+            partes.append(json.dumps(p["detalle"].get("hechos"), ensure_ascii=False, default=str))
+    return normalizar(" ".join(partes))
+
+
 def _corregir_nombres(ctx: Contexto, t: str) -> str:
     """'Plazaleta Guamerá' → 'Plazoleta Guanentá': un nombre de los datos mal copiado se devuelve a como es."""
     import difflib
@@ -310,6 +320,8 @@ def _corregir_nombres(ctx: Contexto, t: str) -> str:
     def _proteger(m):
         protegidos.append(m.group(0))
         return f"⟦N{len(protegidos) - 1}⟧"
+    # 05/12: «De paso: Jumbo…» se volvía «De Pasillo JUMBO…» (parecía un nombre mal copiado)
+    t = re.sub(r"(?i)\bde paso\b:?", _proteger, t)
     for nombre in sorted(nombres, key=len, reverse=True):
         if len(nombre) >= 6:
             t = re.sub(re.escape(nombre), _proteger, t, flags=re.IGNORECASE)
@@ -344,6 +356,25 @@ def _sin_entradas_colgando(t: str) -> str:
                 continue
         out.append(l)
     return "\n".join(out).strip()
+
+
+_TITULO = re.compile(r"^\s*(\*[^*\n]{2,70}\*\s*:?|[^\n]{2,90}:)\s*$")
+
+
+def _sin_titulos_vacios(t: str) -> str:
+    """09/12 (cartelera): se quitaron los precios inventados y quedaron «*Boletas (tarifas de hoy)*» y «en la
+    confitería tienes:» sin nada debajo. Un título (o una línea que termina en «:») sin contenido se quita."""
+    for _ in range(2):
+        lineas = t.split("\n")
+        out = []
+        for i, l in enumerate(lineas):
+            if _TITULO.match(l) and not l.lstrip().startswith(("•", "-")):
+                siguiente = next((x for x in lineas[i + 1:] if x.strip()), "")
+                if not siguiente or _TITULO.match(siguiente) and not siguiente.lstrip().startswith(("•", "-")):
+                    continue
+            out.append(l)
+        t = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+    return t
 
 
 # Nombres de local que también son palabras comunes: solo se ponen en mayúscula cuando van en *negrita*
@@ -383,10 +414,75 @@ def _nombre_exacto_del_local(ctx: Contexto, t: str) -> str:
     return re.sub(r"\*([^*\n]{2,40})\*", _fijar, t)
 
 
-def nombres_en_mayuscula(ctx: Contexto, texto: str) -> str:
-    """Pedido del centro comercial: los nombres de los locales van siempre en MAYÚSCULA (ZIRUS PIZZA)."""
+# 10/12 (asistente del centro comercial): «Centro Comercial El Puente» y «El Puente» son nombres propios y van con
+# mayúscula inicial; también las marcas. «el puente peatonal» (el de Parque Cajasan) es un puente, no el nombre.
+_MALL = [
+    (re.compile(r"(?i)\bcentro\s+comercial\s+el\s+puente\b"), "Centro Comercial El Puente"),
+    (re.compile(r"(?i)\bc\.?\s?c\.?\s+el\s+puente\b"), "CC El Puente"),
+    (re.compile(r"\b(?:el|El|EL)\s+(?:puente|Puente|PUENTE)\b(?!\s+peatonal)"), "El Puente"),
+]
+MARCAS = ["Western Union", "Bancolombia", "Nike", "Adidas", "Reebok", "Skechers", "Asics", "Bubble Gummers", "Cencosud",
+          "Nequi", "Daviplata", "Addi", "Sistecrédito", "Samsung", "Xiaomi", "Motorola", "Huawei", "Disney", "Visa",
+          "Mastercard", "Cinelandia", "Cajasan", "Fenalco", "Coomuldesa", "Mac Pollo", "Speed Car", "Colorín",
+          "La Caliente Digital", "El Libro Total"]
+
+
+def nombres_propios(texto: str) -> str:
+    """El nombre del centro comercial y las marcas con mayúscula inicial (si vienen todo en minúscula)."""
     if not texto:
         return texto
+    links: list[str] = []
+
+    def _apartar(m):
+        links.append(m.group(0))
+        return f"⟦P{len(links) - 1}⟧"
+    t = re.sub(r"https?://\S+|\S+@\S+|@\w+", _apartar, texto)
+    for patron, bueno in _MALL:
+        t = patron.sub(bueno, t)
+    for marca in MARCAS:
+        t = re.sub(r"(?<![\wÁÉÍÓÚÑáéíóúñ])" + re.escape(normalizar(marca)).replace(r"\ ", r"\s+")
+                   + r"(?![\wÁÉÍÓÚÑáéíóúñ])", marca, t)           # solo la forma toda en minúscula
+    return re.sub(r"⟦P(\d+)⟧", lambda m: links[int(m.group(1))], t)
+
+
+_SIGLAS = {"ESSA", "ISEM", "IPS", "EPS", "RTS", "FDS", "SAS", "CC", "J&A", "M&S", "BBQ", "VIP", "IICCT"}
+_MENORES = {"de", "del", "al", "la", "las", "el", "los", "y", "e", "en", "a", "con", "por", "para"}
+
+
+def nombre_propio(nombre: str) -> str:
+    """«people plays» → «People Plays», «CASA DEL LIBRO» → «Casa del Libro», «D'ITALY tennis» → «D'Italy Tennis».
+    Las palabras que ya vienen con mayúsculas y minúsculas mezcladas (FootPrints) y las siglas (FDS, IPS) se dejan."""
+    def _cap(w):
+        return re.sub(r"[A-Za-zÁÉÍÓÚÑÜáéíóúñü]+", lambda m: m.group(0)[:1].upper() + m.group(0)[1:].lower(), w)
+    out = []
+    for i, w in enumerate(nombre.split(" ")):
+        limpio = w.strip("().,")
+        letras = [c for c in limpio if c.isalpha()]
+        if not letras or limpio.upper() in _SIGLAS or ("&" in limpio and len(limpio) <= 4):
+            out.append(w)
+        elif i > 0 and w.lower() in _MENORES:
+            out.append(w.lower())
+        elif all(c.isupper() for c in letras) or all(c.islower() for c in letras):
+            out.append(_cap(w))
+        else:
+            out.append(w)
+    return " ".join(out)
+
+
+def estilo_nombres() -> str:
+    """«mayusculas» (pedido del 27/10: ZIRUS PIZZA) o «propio» (Zirus Pizza). Variable ANY_NOMBRES_LOCALES."""
+    import os
+    return "propio" if (os.environ.get("ANY_NOMBRES_LOCALES") or "").strip().lower() in ("propio", "primera",
+                                                                                          "nombre_propio") else "mayusculas"
+
+
+def nombres_en_mayuscula(ctx: Contexto, texto: str) -> str:
+    """Pedido del centro comercial: los nombres de los locales van siempre en MAYÚSCULA (ZIRUS PIZZA).
+    Con ANY_NOMBRES_LOCALES=propio van como nombre propio (Zirus Pizza). En los dos casos el nombre del centro
+    comercial y las marcas van con mayúscula inicial (10/12)."""
+    if not texto:
+        return texto
+    texto = nombres_propios(texto)
     try:
         from ..conocimiento.catalogo import locales
         nombres = sorted({l.nombre.strip() for l in locales(ctx.db) if not l.es_servicio and len(l.nombre.strip()) >= 3},
@@ -404,7 +500,11 @@ def nombres_en_mayuscula(ctx: Contexto, texto: str) -> str:
         patron = r"(?<![\wÁÉÍÓÚÑáéíóúñ])" + re.escape(n).replace(r"\ ", r"\s+") + r"(?![\wÁÉÍÓÚÑáéíóúñ])"
         if normalizar(n) in _NOMBRES_PALABRA:
             patron = r"(?<=\*)" + patron + r"(?=\*)"        # «¡Claro!» no es el local CLARO
-        t = re.sub(patron, lambda m: m.group(0).upper(), t, flags=re.IGNORECASE)
+        if estilo_nombres() == "propio":
+            bonito = nombre_propio(n)
+            t = re.sub(patron, lambda m, b=bonito: b, t, flags=re.IGNORECASE)
+        else:
+            t = re.sub(patron, lambda m: m.group(0).upper(), t, flags=re.IGNORECASE)
     return re.sub(r"⟦U(\d+)⟧", lambda m: links[int(m.group(1))], t)
 
 
@@ -447,6 +547,50 @@ def quitar_afirmaciones_falsas(ctx: Contexto, t: str) -> str:
     # «También el punto Paga Fácil…» quedó de primera frase tras quitar la anterior
     t = re.sub(r"(^|\n\n|[!?.]\s+)(Tambi[eé]n|Adem[aá]s),?\s+(\w)", lambda m: m.group(1) + m.group(3).upper(), t, count=1)
     return t
+
+
+_INDICACION = re.compile(r"(?i)\b(a la (?:derecha|izquierda)|gir(?:ar|a|as|es|e|ando)\b|a (?:pocos|unos) (?:metros|pasos)|"
+                        r"al fondo|todo (?:derecho|recto)|siguiendo (?:recto|derecho)|mismo pasillo|pasillo de llegada|"
+                        r"ver[aá]s (?:la|el|un|una) (?:se[ñn]al|letrero|aviso)|frente a|justo (?:al lado|enfrente|frente)|"
+                        r"junto a|subiendo|bajando por|ruta \d+|rotonda|parque central)\b")
+
+
+def quitar_indicaciones_inventadas(ctx: Contexto, flujo: str, t: str) -> str:
+    """09/12: «cerca de la Torre Empresarial encontrarás uno en el mismo pasillo de llegada… al girar a la derecha
+    verás la señal de baños» (inventado; el vigilante lo dejó pasar en la segunda vuelta). Una frase con indicaciones
+    de cómo llegar (derecha, izquierda, a pocos metros, frente a…) que NO están en los datos del turno se quita."""
+    if flujo in ("locales", "torre_medica", "cine", "domicilios") or not _INDICACION.search(t or ""):
+        return t
+    datos = _texto_de_los_datos(ctx)
+    out, quitadas = [], []
+    for linea in t.split("\n"):
+        if "de paso" in normalizar(linea):
+            out.append(linea)
+            continue
+        piezas = re.split(r"((?<=[.!?])\s+|,\s+(?=y\s)|;\s+)", linea)    # frases y «…, y …» con su separador
+        buenas, hubo = "", False
+        for i in range(0, len(piezas), 2):
+            f, sep = piezas[i], (piezas[i - 1] if i else "")
+            malas = [m.group(0) for m in _INDICACION.finditer(f) if normalizar(m.group(0)) not in datos]
+            if malas:
+                quitadas.extend(malas)
+                hubo = True
+                continue
+            buenas += (sep if buenas else "") + f
+        if hubo:
+            buenas = buenas.strip()
+            if not re.search(r"[^\W_]", buenas):
+                continue
+            if buenas and buenas[-1] not in ".!?…🙌😊":
+                buenas = buenas.rstrip(",;: ") + "."
+        out.append(buenas if hubo else linea)
+    if not quitadas:
+        return t
+    nuevo = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+    if len(re.sub(r"\W", "", nuevo)) < 15:          # sin nada útil: mejor no tocar que dejar vacío
+        return t
+    ctx.traza.alerta(f"indicaciones para llegar que no están en los datos: se quitó la frase ({quitadas[:4]})")
+    return nuevo
 
 
 _SALUDO_INICIAL = re.compile(r"^\s*¡?\s*(?:[Hh]ola|[Bb]uenas(?: tardes| noches)?|[Bb]uenos d[ií]as)\b\s*,?\s*"
@@ -518,6 +662,7 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
     except Exception:
         pass
     t = quitar_numeros_privados(ctx, t)
+    t = quitar_indicaciones_inventadas(ctx, r.flujo, t)
     try:
         from ..flujos.locales import quitar_rubros_como_lugar
         t = quitar_rubros_como_lugar(ctx, t)       # «la zona de Entidades Financieras» (lo decía también servicios)
@@ -538,11 +683,12 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
             # 27/11: «¿En qué piso está el pádel?» → su descripción dice «rooftop (sexto piso…)» y se borraba («está en
             # el rooftop,,»). Un piso que dicen los datos del local que se nombra se deja.
             del_dato = _pisos_de_locales_nombrados(ctx, t)
+            datos_txt = _texto_de_los_datos(ctx)
             quitados = []
 
             def _quitar(m):
                 nucleo = _nucleo_piso(m.group(0))
-                if nucleo and nucleo in del_dato:
+                if nucleo and (nucleo in del_dato or nucleo in datos_txt):
                     return m.group(0)
                 quitados.append(m.group(0))
                 return ""
@@ -551,6 +697,9 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
                 ctx.traza.alerta(f"se quitó mención de piso/nivel: {quitados}")
             t = re.sub(r"[ \t]*,[ \t]*,", ",", t)
             t = re.sub(r"[ \t]+([,;])", r"\1", t)
+            if quitados:      # «está en el ** del centro comercial» (se quitó lo que iba en negrita)
+                t = re.sub(r"(?i)(?:\b(?:en el|en la|en|el|la)[ \t]+)?(?<=\s)\*[ \t]*\*(?=[\s.,;])", "", t)
+                t = re.sub(r"(?<=\S)[ \t]{2,}", " ", t)
         for marca, z in guardadas.items():
             t = t.replace(marca, z)
 
@@ -607,7 +756,7 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
 
     t = re.sub(r"⟦L(\d+)⟧", lambda m: links[int(m.group(1))], t)   # se devuelven los links
     if malas or malas_f or inventados:
-        t = _sin_entradas_colgando(t)
+        t = _sin_titulos_vacios(_sin_entradas_colgando(t))
 
     faltantes = [n for n in r.meta.get("lista_equidad", []) if normalizar(n) not in normalizar(t)]
     if faltantes:

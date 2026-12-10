@@ -212,7 +212,12 @@ def _datos(ctx, el, d) -> tuple[str, Datos | None]:
                 datos.hechos["horario_general_del_centro_comercial"] = hg
         if info:
             datos.hechos["info_oficial_relacionada"] = info
-        if el.certeza == "probable":
+        if re.search(r"\bal lado\b|\bjunto a\b|\bvecin\w*|\bdiagonal\b|\bpegad[oa]\b|\bcontiguo\b", normalizar(ctx.mensaje)):
+            # 05/12: «¿Al lado de qué local?» → «está justo al lado de…» con vecinos deducidos por el número
+            datos.hechos["certeza"] = (
+                "Los vecinos se deducen por el NÚMERO de local (no hay un plano): dilo así, «por la numeración, cerca "
+                "están…», sin «justo al lado», y si no lo ubica, que pregunte en el Punto de Información.")
+        elif el.certeza == "probable":
             datos.hechos["certeza"] = ("Estos locales PROBABLEMENTE lo tienen (no lo declaran exactamente): dilo así, "
                                        "«puedes encontrarlo en…», y sugiere confirmar por WhatsApp antes de ir.")
         if el.tambien:

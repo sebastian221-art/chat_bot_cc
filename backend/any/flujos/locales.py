@@ -80,8 +80,13 @@ def quitar_locales_inventados(ctx, datos, texto: str) -> str:
         catalogo_ = {normalizar(l.nombre): l.nombre for l in locales(ctx.db, incluir_torre=True)}
     except Exception:
         return texto
+    # 03/12: «¿Al lado de qué local?» (hablando de Claro) → la respuesta nombraba a CLARO, que no venía en los datos
+    # (venía Totto), se quitó la línea y quedó vacía («tuve un problema técnico»). El local del que se viene hablando
+    # y los que nombra el cliente sí se pueden nombrar.
+    recordado = str((getattr(getattr(ctx, "estado", None), "ultimas_entidades", None) or {}).get("local") or "")
     permitidos_txt = normalizar(json.dumps(datos.hechos, ensure_ascii=False, default=str)) + " " + \
-        normalizar(" ".join(datos.meta.get("lista_equidad") or []))
+        normalizar(" ".join(datos.meta.get("lista_equidad") or [])) + " " + normalizar(recordado) + " " + \
+        normalizar(getattr(ctx, "mensaje", "") or "")
     salida, quitadas = [], []
     for linea in texto.split("\n"):
         if "de paso" in normalizar(linea):
@@ -94,8 +99,13 @@ def quitar_locales_inventados(ctx, datos, texto: str) -> str:
             continue
         salida.append(linea)
     if quitadas:
+        nuevo = re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
+        if not re.search(r"[^\W_]", re.sub(r"(?im)^.*de paso.*$", "", nuevo)):
+            ctx.traza.alerta(f"la respuesta nombraba locales que no estaban en los datos ({', '.join(quitadas)}), pero "
+                             "quitarlos la dejaba vacía: se dejó")
+            return texto
         ctx.traza.alerta(f"la respuesta nombraba locales que no estaban en los datos ({', '.join(quitadas)}): se quitaron")
-        return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
+        return nuevo
     return texto
 
 

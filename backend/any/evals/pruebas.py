@@ -1349,6 +1349,77 @@ def test_cine_5_estrellas_es_del_mall():
     assert e.accion == "cine"
 
 
+def test_trazas_del_10_12():
+    """10/12: nombres propios, Tennis, «no hay» con locales nombrados, el Teatrino «en el **», «De Pasillo JUMBO»,
+    títulos vacíos en la cartelera, indicaciones inventadas para llegar al baño, sábados que ya pasaron."""
+    from datetime import date
+    from types import SimpleNamespace as N
+    from any.conocimiento.texto import normalizar
+    from any.flujos.eventos import actividades
+    from any.nucleo import guardias
+    from any3.cerebro import _no_hay_pero_nombra_locales, _tennis_es_la_tienda
+    # nombres propios
+    t = guardias.nombres_propios("el centro comercial el puente queda cerca; en el puente hay nike. Toma el puente "
+                                 "peatonal. puntodeinformacion@elpuente.com.co https://elpuente.com.co")
+    assert "Centro Comercial El Puente" in t and "En El Puente hay Nike" in t.replace("en El", "En El"), t
+    assert "el puente peatonal" in t and "puntodeinformacion@elpuente.com.co" in t and "https://elpuente.com.co" in t
+    assert guardias.nombre_propio("people plays") == "People Plays"
+    assert guardias.nombre_propio("CASA DEL LIBRO") == "Casa del Libro"
+    assert guardias.nombre_propio("D'ITALY tennis") == "D'Italy Tennis"
+    assert guardias.nombre_propio("Fuera de Serie (FDS)") == "Fuera de Serie (FDS)"
+    assert guardias.nombre_propio("FootPrints") == "FootPrints"
+    # Tennis con doble n es la tienda (si no habla de zapatos)
+    d = N(locales={"L739": N(nombre="Tennis"), "L791": N(nombre="D'ITALY tennis"), "L701": N(nombre="FootPrints"),
+                   "L783": N(nombre="Alucinada"), "L802": N(nombre="Punto de Información")})
+    alertas = []
+    tr = N(alerta=alertas.append)
+    for m in ("y tennis", "para comprar en tennis", "quiero algo de tennis"):
+        e = N(accion="locales", ids=["L791", "L701"], es_local_concreto=False, tambien=["L783"], tambien_producto="x")
+        _tennis_es_la_tienda(N(mensaje=m, traza=tr), d, e, normalizar)
+        assert (e.accion, e.ids, e.tambien) == ("locales", ["L739"], []), m
+    for m in ("quiero unos tennis nike", "dónde queda d'italy tennis", "busco tenis"):
+        e = N(accion="locales", ids=["L791", "L701"], es_local_concreto=False, tambien=[], tambien_producto="")
+        _tennis_es_la_tienda(N(mensaje=m, traza=tr), d, e, normalizar)
+        assert e.ids == ["L791", "L701"], m
+    # «no hay» pero nombra locales que existen
+    e = N(accion="no_hay", ids=[], es_local_concreto=False, pide="general")
+    _no_hay_pero_nombra_locales(N(mensaje="a cuantos pasillos del punto de informacion queda alucinada", traza=tr), d, e,
+                                normalizar)
+    assert e.accion == "locales" and set(e.ids) == {"L783", "L802"} and e.pide == "ubicacion"
+    # «De paso:» no es «Pasillo» mal copiado; un título sin contenido se quita
+    ctx = N(traza=N(pasos=[{"paso": "datos_reunidos", "detalle": {"hechos": {"zona": "Pasillo Jumbo"}}}],
+                    alerta=alertas.append))
+    assert guardias._corregir_nombres(ctx, "De paso: Jumbo – Sábado de Asados") == "De paso: Jumbo – Sábado de Asados"
+    t = guardias._sin_titulos_vacios("Cartelera:\n• A – 2:30 PM\n\n*Boletas (tarifas de hoy)*\n\n*Confitería* en la "
+                                     "confitería tienes:\n\n*Promoción vigente*\nLunes a miércoles 2x1.")
+    assert "Boletas" not in t and "tienes:" not in t and "Promoción vigente" in t and "• A" in t, t
+    # indicaciones para llegar que no están en los datos
+    ctx = N(traza=N(pasos=[{"paso": "datos_reunidos", "detalle": {"hechos": {"x": "Zonas sanitarias distribuidas. La "
+                    "enfermería está ubicada en el lobby de la Torre Empresarial"}}}], alerta=alertas.append))
+    t = guardias.quitar_indicaciones_inventadas(ctx, "servicios_mall", (
+        "¡Claro! Los baños están repartidos por todo el centro comercial, y cerca de la Torre encontrarás uno en el "
+        "mismo pasillo de llegada.\n\nSi vas por el lobby, al girar a la derecha verás la señal a pocos metros.\n\n"
+        "¿Te ayudo con algo más?"))
+    assert "derecha" not in t and "mismo pasillo" not in t and "repartidos por todo el centro comercial." in t, t
+    assert guardias.quitar_indicaciones_inventadas(ctx, "locales", "Está justo al lado de Koaj.") == \
+        "Está justo al lado de Koaj."
+    # el piso que sí dicen los datos del turno se deja («el Teatrino, segundo piso del centro comercial»)
+    datos = {"evento": {"actividades_que_faltan": ["Sáb 12/12 — Cine 5 Estrellas: en el Teatrino (segundo piso del "
+                                                   "centro comercial)."]}}
+    ctx = N(traza=N(pasos=[{"paso": "datos_reunidos", "detalle": {"hechos": datos}}], alerta=alertas.append),
+            db=None, mensaje="", historial=[], sesion_nueva=True)
+    r = guardias.revisar_salida(ctx, N(texto="¡Claro! El *Teatrino* está en el *segundo piso* del Centro Comercial "
+                                             "El Puente.", flujo="eventos", meta={}, adjuntos=[]))
+    assert "segundo piso" in r.texto and "**" not in r.texto, r.texto
+    # los sábados que ya pasaron no se dicen; «hasta el…» no es «HOY»
+    ev = N(name="Programación de diciembre en El Puente", date="01/12/2026 al 31/12/2026", description=(
+        "x:\n• Sáb 05/12, 12/12, 19/12 y 26/12, 6:00 p. m. — Cine 5 Estrellas: en el Teatrino.\n"
+        "• Hasta el 31/01/2027 — El Latido Millonario: Gane $13.000.000."))
+    a = actividades(ev, date(2026, 12, 9))
+    assert a[0]["corta"].startswith("Sáb 12/12, 19/12 y 26/12") and "05/12" not in a[0]["actividad"], a[0]
+    assert a[1]["estado"] == "vigente"
+
+
 def test_hilo_se_renueva_solo():
     """26/11: el hilo no se pega a temas viejos. Después de una pausa larga lo anterior no es contexto, y lo
     recordado (local, evento…) que no se vuelve a mencionar en 3 turnos se olvida solo."""
@@ -1594,8 +1665,8 @@ def test_programador_del_mes():
            location="Centro Comercial El Puente", description=desc, id=1)
     est = {a["titulo"]: a["estado"] for a in actividades(ev, date(2026, 12, 16))}
     assert est == {"Noches llenas de Luz y Color": "vigente", "Cine 5 Estrellas Navideño": "próxima",
-                   "Novenas de Aguinaldo": "hoy", "Prueba que ya pasó": "ya pasó", "El Latido Millonario": "hoy",
-                   "Horario de temporada navideña": "hoy"}, est
+                   "Novenas de Aguinaldo": "hoy", "Prueba que ya pasó": "ya pasó", "El Latido Millonario": "vigente",
+                   "Horario de temporada navideña": "vigente"}, est     # 10/12: «hasta/desde» no es «HOY»
     assert actividades(ev, date(2026, 12, 5))[1]["estado"] == "hoy"
     f = ficha_evento(ev, date(2026, 12, 16))
     assert "•" not in f["descripcion"] and "317 432 0138" in f["descripcion"]

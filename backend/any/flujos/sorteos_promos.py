@@ -214,7 +214,8 @@ def sumar_promos_del_local(ctx, nombre_local: str, datos: Datos) -> None:
                 "aplica, condición y hasta cuándo). De la ficha del local da solo la ubicación y el contacto en una línea.")
         else:
             hoy_ = [m for m in promos if aplica_hoy(m, hoy)]
-            if hoy_:
+            servicio = any(l.es_servicio for l in locales(ctx.db) if l.id in ids)
+            if hoy_ and not servicio:      # 05/12: a «contacto de administración» se le pegaban tres títulos sueltos
                 datos.hechos["promociones_vigentes_de_este_local"] = [
                     {k: v for k, v in ficha_promo(ctx.db, m, hoy).items() if k in ("titulo", "vigente_hasta", "dias")}
                     for m in hoy_]

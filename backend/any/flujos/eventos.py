@@ -92,6 +92,21 @@ def linea_corta(linea: str, repetidos: set = frozenset()) -> str:
     return out
 
 
+def _sin_fechas_pasadas(linea: str, fechas: list, hoy) -> str:
+    """«Sáb 05/12, 12/12, 19/12 y 26/12, 6:00 p. m.» el 09/12 → «Sáb 12/12, 19/12 y 26/12, 6:00 p. m.»."""
+    futuras = [x for x in fechas if x >= hoy]
+    if not futuras or len(futuras) == len(fechas):
+        return linea
+    cabeza, sep, resto = linea.partition("—")
+    ms = list(_DM.finditer(cabeza))
+    if len(ms) != len(fechas):
+        return linea
+    textos = [m.group(0) for m, x in zip(ms, fechas) if x >= hoy]
+    lista = textos[0] if len(textos) == 1 else ", ".join(textos[:-1]) + " y " + textos[-1]
+    nueva = cabeza[:ms[0].start()] + lista + cabeza[ms[-1].end():]
+    return nueva + sep + resto
+
+
 def actividades(e, hoy) -> list[dict] | None:
     """Un evento con programa (líneas «• …»): cada actividad con su estado calculado por el código, para que no se
     salte ninguna ni se den las que ya pasaron como próximas. None si el evento no tiene programa."""
@@ -107,6 +122,9 @@ def actividades(e, hoy) -> list[dict] | None:
     for ln in lineas:
         f = _fechas_de_linea(ln, inicio)
         t = normalizar(ln.split("—", 1)[0] if "—" in ln else ln)
+        if len(f) >= 3 or (len(f) == 2 and not re.search(r"\b(al|desde|hasta)\b", t)):
+            ln = _sin_fechas_pasadas(ln, f, hoy)     # 09/12: «Sáb 05/12, 12/12…» seguía diciendo el 05/12
+            f = [x for x in f if x >= hoy] or f
         if not f:
             estado = "vigente"
         else:
@@ -118,7 +136,9 @@ def actividades(e, hoy) -> list[dict] | None:
                 desde, hasta = min(f), max(f)
             else:
                 desde, hasta = None, None
-            if desde:
+            if desde and re.search(r"\b(desde|hasta)\b", t):     # «hasta el 31/01»: vigente, no «HOY»
+                estado = "ya pasó" if hasta < hoy else ("vigente" if desde <= hoy else "próxima")
+            elif desde:
                 estado = "ya pasó" if hasta < hoy else ("hoy" if desde <= hoy else "próxima")
             else:
                 estado = "ya pasó" if max(f) < hoy else ("hoy" if hoy in f else "próxima")
@@ -159,7 +179,16 @@ def ficha_para_lista(e, hoy) -> dict:
     d = ficha_evento(e, hoy)
     desc = re.split(r"(?<=[.!?])\s", d.get("descripcion") or "", 1)[0]
     d["descripcion"] = desc[:140]
-    if d.get("programa_corto"):
+    if d.get("programa_corto") and not es_programacion_del_mall(e):
+        # 05/12: en la lista general la Casa del Libro salía con sus 12 actividades (larguísimo). Aquí va la
+        # cuenta y la próxima; el programa completo, cuando lo pidan.
+        faltan = d.pop("programa_corto")
+        d.pop("actividades_que_faltan", None)
+        d.pop("actividades_que_ya_pasaron", None)
+        d["cuantas_actividades_faltan"] = len(faltan)
+        d["proxima_actividad"] = faltan[0] if faltan else None
+        d["programa_completo"] = "se da solo si lo piden (ofrécelo en una frase)"
+    elif d.get("programa_corto"):
         d["actividades_que_faltan"] = d.pop("programa_corto")
         n = len(d.pop("actividades_que_ya_pasaron", []) or [])
         if n:

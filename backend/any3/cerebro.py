@@ -247,6 +247,8 @@ async def elegir(ctx, d: Directorio) -> Eleccion:
     if e.tambien_producto and re.search(r"\btennis\b", _nz(ctx.mensaje)) and "italy" not in _nz(ctx.mensaje):
         e.tambien_producto = ""     # 26/11: «tennis» con doble n es SOLO la tienda Tennis (no vende calzado)
     _cine_del_mall(ctx, d, e, _nz)
+    _tennis_es_la_tienda(ctx, d, e, _nz)
+    _no_hay_pero_nombra_locales(ctx, d, e, _nz)
     if not e.es_local_concreto and (e.accion == "locales" or (e.accion == "no_hay" and getattr(ctx, "_any3_seguras", []))):
         await revisar_lista(ctx, d, e)
     return e
@@ -254,6 +256,45 @@ async def elegir(ctx, d: Directorio) -> Eleccion:
 
 _CINE_MALL = re.compile(r"\b(5|cinco) estrellas\b|\bbajo las estrellas\b|\bteatrino\b|\bcine (al aire libre|navide[nñ]\w*|"
                         r"gratis|familiar)\b|\bpeliculas? (gratis|al aire libre|navide[nñ]\w*)\b")
+
+
+_ZAPATOS = re.compile(r"\b(unos|unas|un par|par de|zapat\w*|calzado|nike|adidas|puma|reebok|skechers|asics|"
+                      r"deportiv\w*|correr|running|talla|tallas|suela|guayos)\b")
+
+
+def _tennis_es_la_tienda(ctx, d, e, _nz) -> None:
+    """09/12: «y tennis», «para comprar en tennis», «quiero algo de tennis» → salió la lista de locales que venden
+    tenis (zapatos). Para el centro comercial, «tennis» con doble n es la tienda Tennis (ropa). Si el mensaje no habla
+    de zapatos (unos tennis, Nike, talla…), va la ficha de la tienda."""
+    t = _nz(ctx.mensaje)
+    if not re.search(r"(?<![\w'’])tennis\b", t) or re.search(r"\bd\W?italy\b|\bditaly\b", t) or _ZAPATOS.search(t):
+        return
+    if e.accion in ("emergencia_queja", "administracion", "domicilios"):
+        return
+    tienda = next((i for i, l in (d.locales or {}).items() if _nz(l.nombre) == "tennis"), None)
+    if not tienda or (e.accion == "locales" and e.ids == [tienda]):
+        return
+    ctx.traza.alerta(f"«{ctx.mensaje[:60]}»: «tennis» con doble n es la tienda Tennis → {e.accion} {e.ids[:6]} → {tienda}")
+    e.accion, e.ids, e.es_local_concreto, e.tambien, e.tambien_producto = "locales", [tienda], True, [], ""
+
+
+def _no_hay_pero_nombra_locales(ctx, d, e, _nz) -> None:
+    """05/12: «¿a cuántos pasillos del Punto de Información queda Alucinada?» → «En El Puente no encontré un local que
+    lo ofrezca». Si el cerebro dice que no hay pero el mensaje nombra locales que SÍ existen, se dan esos locales con
+    su ubicación (es lo que sí sabemos)."""
+    if e.accion != "no_hay":
+        return
+    t = f" {_nz(ctx.mensaje)} "
+    nombrados = []
+    for i, l in (d.locales or {}).items():
+        n = _nz(l.nombre)
+        if len(n) >= 5 and re.search(rf"(?<![\w]){re.escape(n)}(?![\w])", t) and i not in nombrados:
+            nombrados.append(i)
+    if not nombrados or len(nombrados) > 4:
+        return
+    ctx.traza.alerta(f"el cerebro dijo «no hay» pero el mensaje nombra locales que existen: {nombrados}")
+    e.accion, e.ids, e.es_local_concreto = "locales", nombrados, len(nombrados) == 1
+    e.pide = "ubicacion"
 
 
 def es_cine_del_mall(t: str) -> bool:
