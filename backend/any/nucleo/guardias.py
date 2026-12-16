@@ -494,7 +494,9 @@ def nombres_en_mayuscula(ctx: Contexto, texto: str) -> str:
     def _apartar(m):
         links.append(m.group(0))
         return f"⟦U{len(links) - 1}⟧"
-    t = re.sub(r"https?://\S+", _apartar, texto)
+    # 16/12: «Pasillo JUMBO»: el pasillo se llama así, no es el nombre del local en mayúscula
+    t = re.sub(r"https?://\S+|\b[Pp]asillo\s+[Jj]umbo\b", lambda m: _apartar(m) if m.group(0).startswith("http")
+               else (links.append("Pasillo Jumbo") or f"⟦U{len(links) - 1}⟧"), texto)
     t = _nombre_exacto_del_local(ctx, t)
     for n in nombres:
         patron = r"(?<![\wÁÉÍÓÚÑáéíóúñ])" + re.escape(n).replace(r"\ ", r"\s+") + r"(?![\wÁÉÍÓÚÑáéíóúñ])"
@@ -656,6 +658,32 @@ def quitar_exclusividad(ctx: Contexto, t: str) -> str:
     return nuevo
 
 
+def promos_del_local_completas(ctx: Contexto, flujo: str, t: str) -> str:
+    """16/12: «¿qué hay en Jumbo?» → Jumbo tenía dos promociones hoy y la respuesta nombró una. Si a la ficha de un
+    local le falta alguna de sus promociones de hoy, el código agrega la línea con las que faltan."""
+    if flujo != "locales" or not t:
+        return t
+    promos = []
+    for p in getattr(getattr(ctx, "traza", None), "pasos", []) or []:
+        if p.get("paso") == "datos_reunidos" and isinstance(p.get("detalle"), dict):
+            promos = (p["detalle"].get("hechos") or {}).get("promociones_vigentes_de_este_local") or promos
+    titulos = [x.get("titulo") for x in promos if isinstance(x, dict) and x.get("titulo")]
+    if not titulos:
+        return t
+    plano = normalizar(t)
+    faltan = [x for x in titulos if normalizar(re.sub(r"^[^:]{2,40}:\s*", "", x))[:28] not in plano]
+    if not faltan or len(faltan) == len(titulos) and len(titulos) > 3:
+        return t
+    linea = ("También hoy: " if re.search(r"(?i)promoci", t) else "Promociones de hoy: ") + " · ".join(f"*{x}*" for x in faltan)
+    lineas = t.split("\n")
+    i = next((k for k, l in enumerate(lineas) if normalizar(l).startswith(("de paso", "🛍️ de paso"))), None)
+    if i is None:
+        i = next((k for k in range(len(lineas) - 1, -1, -1) if "?" in lineas[k]), len(lineas))
+    lineas.insert(i, linea + "\n")
+    ctx.traza.alerta(f"faltaban promociones del local en la respuesta: {faltan}")
+    return "\n".join(lineas)
+
+
 _LINK_MD = re.compile(r"\[([^\]\n]{1,60})\]\((https?://[^)\s]+)\)")
 
 
@@ -737,6 +765,7 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
     t = quitar_indicaciones_inventadas(ctx, r.flujo, t)
     t = quitar_zonas_inventadas(ctx, r.flujo, t)
     t = quitar_exclusividad(ctx, t)
+    t = promos_del_local_completas(ctx, r.flujo, t)
     t = sin_links_markdown(t)
     try:
         from ..flujos.locales import quitar_rubros_como_lugar
