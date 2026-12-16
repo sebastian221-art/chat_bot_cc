@@ -249,7 +249,9 @@ async def elegir(ctx, d: Directorio) -> Eleccion:
     _cine_del_mall(ctx, d, e, _nz)
     _tennis_es_la_tienda(ctx, d, e, _nz)
     _no_hay_pero_nombra_locales(ctx, d, e, _nz)
-    if not e.es_local_concreto and (e.accion == "locales" or (e.accion == "no_hay" and getattr(ctx, "_any3_seguras", []))):
+    _pasillo_completo(ctx, d, e, _nz)
+    if not e.es_local_concreto and not getattr(e, "_zona_por_codigo", False) and \
+            (e.accion == "locales" or (e.accion == "no_hay" and getattr(ctx, "_any3_seguras", []))):
         await revisar_lista(ctx, d, e)
     return e
 
@@ -295,6 +297,41 @@ def _no_hay_pero_nombra_locales(ctx, d, e, _nz) -> None:
     ctx.traza.alerta(f"el cerebro dijo «no hay» pero el mensaje nombra locales que existen: {nombrados}")
     e.accion, e.ids, e.es_local_concreto = "locales", nombrados, len(nombrados) == 1
     e.pide = "ubicacion"
+
+
+_LISTA_DE_ZONA = re.compile(r"\b(que|cuales|cuantos|todos los|lista)\b.*\b(locales?|tiendas?|negocios?|hay|queda\w*|esta\w*)\b|"
+                            r"\blocales (de|del|en)\b")
+
+
+def _pasillo_completo(ctx, d, e, _nz) -> None:
+    """10/12: «¿qué locales quedan en el pasillo Pinchote?» → salieron 4 (Dotos, Manhattan, Mantra, Moma) y faltaron
+    ROOTT+CO, VILLA SHOES, OXFORD y Polito. Si piden los locales de una zona, la lista la arma el código con TODOS
+    los locales cuya zona es esa."""
+    t = _nz(ctx.mensaje)
+    if e.accion not in ("locales", "no_hay") or e.es_local_concreto or not _LISTA_DE_ZONA.search(t):
+        return
+    zonas = {}
+    for i, l in (d.locales or {}).items():
+        if not l.es_torre and (l.zona or "").strip():
+            zonas.setdefault(_nz(l.zona), []).append(i)
+    pedida = None
+    for z in sorted(zonas, key=len, reverse=True):
+        nucleo = re.sub(r"^(pasillo|plazoleta de comidas|plazoleta|paseo|zona de|zona|plaza)\s+", "", z)
+        tipo = z.split()[0]
+        # «¿qué hay en Jumbo?» es la tienda, no el Pasillo Jumbo: se pide el nombre completo o «pasillo …»
+        if len(nucleo) >= 4 and (re.search(rf"\b{re.escape(z)}\b", t) or
+                                 (nucleo != z and re.search(rf"\b{tipo}\b", t) and re.search(rf"\b{re.escape(nucleo)}\b", t))):
+            pedida = z
+            break
+    if not pedida:
+        return
+    todos = zonas[pedida]
+    if set(todos) == set(e.ids):
+        return
+    ctx.traza.alerta(f"locales de «{pedida}»: el cerebro dio {len(e.ids)}, la zona tiene {len(todos)} → van todos")
+    e.accion, e.ids, e.tambien, e.certeza = "locales", todos, [], "alta"
+    e.es_local_concreto = False
+    e._zona_por_codigo = True
 
 
 def es_cine_del_mall(t: str) -> bool:
@@ -383,7 +420,15 @@ async def revisar_lista(ctx, d: Directorio, e: Eleccion):
     import asyncio
     from .directorio import linea_local
     elegidos = list(e.ids)
-    posibles = [i for i in getattr(ctx, "_any3_seguras", []) if i not in elegidos][:15]
+    posibles = [i for i in getattr(ctx, "_any3_seguras", []) if i not in elegidos]
+    if len(elegidos) <= 2 and e.accion == "locales":
+        # 15/12: «¿qué restaurantes venden perros calientes?» → el cerebro eligió solo HAMBURGO 1718 y Mero Merito
+        # (que dice «Hot Dog») no se revisó. Los que tienen ESCRITO lo buscado en sus productos entran a revisión.
+        busq = e.busqueda or e.consulta or ctx.mensaje
+        extra = [i for i, l in d.locales.items() if i not in elegidos and i not in posibles and not l.es_torre
+                 and declara(l, busq, solo_productos=True)]
+        posibles = extra[:10] + posibles
+    posibles = posibles[:15]
     if len(elegidos) < 2 and not posibles:
         return
     texto = (f"EL CLIENTE BUSCA: {e.consulta or ctx.mensaje}\n(mensaje original: {ctx.mensaje})\n\n"

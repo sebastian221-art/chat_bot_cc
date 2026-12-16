@@ -1420,6 +1420,48 @@ def test_trazas_del_10_12():
     assert a[1]["estado"] == "vigente"
 
 
+def test_trazas_del_16_12():
+    """16/12: «el único restaurante que tiene perros calientes es HAMBURGO» (Mero Merito dice «Hot Dog»); el pasillo
+    Pinchote salió con 4 locales de 9; «carta cargada en nuestro sistema»; link markdown; zona inventada."""
+    from types import SimpleNamespace as N
+    from any.conocimiento.buscador import conceptos
+    from any.conocimiento.no_encontrado import suavizar
+    from any.conocimiento.texto import normalizar
+    from any.nucleo import guardias
+    from any3.cerebro import _pasillo_completo
+    assert any("hot dog" in (c.frases or []) or "hot" in c.palabra for c in conceptos("perros calientes")) or \
+        any(c.palabra.startswith("perro") for c in conceptos("hot dog"))
+    al = []
+    ctx = N(mensaje="", traza=N(pasos=[{"paso": "datos_reunidos", "detalle": {"hechos": {"x": "perros calientes"}}}],
+                                alerta=al.append))
+    t = guardias.quitar_exclusividad(ctx, "¡Claro! En El Puente el único restaurante que tiene perros calientes es:")
+    assert "único" not in t and "un restaurante que tiene perros calientes" in t, t
+    assert guardias.quitar_exclusividad(ctx, "Solo en *HAMBURGO* hay.") == "En *HAMBURGO* hay."
+    ctx2 = N(traza=N(pasos=[{"paso": "datos_reunidos", "detalle": {"hechos": {"x": "es el único punto de "
+                                                                                "distribución en Santander"}}}],
+                     alerta=al.append))
+    assert "único" in guardias.quitar_exclusividad(ctx2, "Es el único punto de distribución en Santander.")
+    assert suavizar("12B no tiene la carta cargada en nuestro sistema.") == "12B no tiene la carta disponible por aquí."
+    assert guardias.sin_links_markdown("📞 – [WhatsApp](https://wa.me/57314)") == "📞 – WhatsApp: https://wa.me/57314"
+    ctx3 = N(mensaje="donde queda el teatrino", traza=N(pasos=[{"paso": "datos_reunidos", "detalle": {"hechos": {
+        "x": "Teatrino (segundo piso del centro comercial)"}}}], alerta=al.append))
+    t = guardias.quitar_zonas_inventadas(ctx3, "eventos", "El *Teatrino* está en el segundo piso, dentro de la zona "
+                                                          "*Plaza Principal*.")
+    assert "Plaza Principal" not in t and t.endswith("segundo piso."), t
+    # los locales de un pasillo los arma el código (todos)
+    d = N(locales={"L1": N(nombre="Dotos", zona="Pasillo Pinchote", es_torre=False),
+                   "L2": N(nombre="OXFORD", zona="Pasillo Pinchote", es_torre=False),
+                   "L3": N(nombre="Jumbo", zona="Pasillo Jumbo", es_torre=False),
+                   "L4": N(nombre="Clínica", zona="Pasillo Pinchote", es_torre=True)})
+    e = N(accion="locales", ids=["L1"], es_local_concreto=False, tambien=[], certeza="probable")
+    _pasillo_completo(N(mensaje="que locales quedan en el pasillo pinchote?", traza=N(alerta=al.append)), d, e,
+                      normalizar)
+    assert e.ids == ["L1", "L2"] and e.certeza == "alta"
+    e = N(accion="locales", ids=["L3"], es_local_concreto=False, tambien=[], certeza="alta")
+    _pasillo_completo(N(mensaje="qué hay en jumbo", traza=N(alerta=al.append)), d, e, normalizar)
+    assert e.ids == ["L3"]
+
+
 def test_hilo_se_renueva_solo():
     """26/11: el hilo no se pega a temas viejos. Después de una pausa larga lo anterior no es contexto, y lo
     recordado (local, evento…) que no se vuelve a mencionar en 3 turnos se olvida solo."""

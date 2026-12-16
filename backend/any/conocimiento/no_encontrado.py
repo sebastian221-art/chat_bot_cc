@@ -111,11 +111,15 @@ _FRASES = [
     (re.compile(r"(?i)\bno\s+(está|esta|están|estan)\s+registrad[oa]s?\b"), r"no \1"),
     (re.compile(r"(?i)\bno\s+aparece\s+registrad[oa]\b"), "no aparece"),
     (re.compile(r"(?i)\bno\s+(?:tengo|cuento con|contamos con|tenemos)\s+(?:un\s+)?registro\s+de\b"), "no encontré"),
+    # 15/12: «12B BURGER ANGUS no tiene la carta cargada en nuestro sistema»
+    (re.compile(r"(?i)\bno\s+tiene\s+(?:la|su)\s+(carta|men[uú]|cat[aá]logo)\s+cargad[oa](?:\s+en\s+(?:nuestro|el|mi)"
+                r"\s+sistema)?"), r"no tiene la \1 disponible por aquí"),
+    (re.compile(r"(?i)\s*(?:cargad[oa]s?\s+)?en\s+(?:nuestro|mi)\s+sistema\b"), ""),
 ]
 
 
 def suavizar(texto: str) -> str:
-    if not texto or not re.search(r"(?i)registrad|base de datos|directorio|registro de",
+    if not texto or not re.search(r"(?i)registrad|base de datos|directorio|registro de|sistema|cargad",
                                   texto):
         return texto
     for patron, cambio in _FRASES:

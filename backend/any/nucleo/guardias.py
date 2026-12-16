@@ -593,6 +593,78 @@ def quitar_indicaciones_inventadas(ctx: Contexto, flujo: str, t: str) -> str:
     return nuevo
 
 
+ZONAS = ["Plaza Principal", "Zona Terrazas", "Plazoleta de Comidas La Ceiba", "Plazoleta La Ceiba", "Plazoleta Guanentá",
+         "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar", "Lobby Torre Empresarial",
+         "Zona de Parqueaderos"] + [f"Pasillo {p}" for p in PASILLOS]
+
+
+def quitar_zonas_inventadas(ctx: Contexto, flujo: str, t: str) -> str:
+    """10/12: «El Teatrino está en el segundo piso, dentro de la zona *Plaza Principal*» (los datos no dicen la
+    zona). Fuera de las fichas de locales, una zona que no está en los datos del turno ni en el mensaje se quita."""
+    if flujo in ("locales", "torre_medica", "cine", "domicilios") or not t:
+        return t
+    datos = _texto_de_los_datos(ctx) + " " + normalizar(getattr(ctx, "mensaje", "") or "")
+    datos += " punto de informacion pasillo barichara"      # dato fijo (persona): el Punto de Información
+    quitadas = []
+    for z in sorted(ZONAS, key=len, reverse=True):
+        if normalizar(z) in datos or normalizar(z) not in normalizar(t):
+            continue
+        patron = re.compile(r"(?i),?\s*(?:dentro de|en|cerca de|junto a|al lado de|por)\s+(?:la\s+|el\s+)?(?:zona\s+)?\*?"
+                            + re.escape(z).replace(r"\ ", r"\s+") + r"\*?")
+        lineas = []
+        for l in t.split("\n"):
+            if "de paso" not in normalizar(l):
+                l2 = patron.sub("", l)
+                if l2 != l:
+                    quitadas.append(z)
+                l = l2
+            lineas.append(l)
+        t = "\n".join(lineas)
+    if quitadas:
+        ctx.traza.alerta(f"zona que no está en los datos (se quitó): {sorted(set(quitadas))}")
+    return t
+
+
+_UNICO = [
+    # «En El Puente el único restaurante que tiene perros calientes es:» → «En El Puente un restaurante que…»
+    (re.compile(r"(?i)\b(el|la)\s+únic[oa]s?\s+(restaurante|local|lugar|sitio|punto|almac[eé]n|negocio)\b"), r"un \2"),
+    (re.compile(r"(?i)\b(el|la)\s+únic[oa]s?\s+(tienda|opci[oó]n|cafeter[ií]a|helader[ií]a|zapater[ií]a)\b"), r"una \2"),
+    (re.compile(r"(?i)\b(los|las)\s+únic[oa]s\s+(restaurantes|locales|lugares|sitios|tiendas|opciones)\b"), r"\1 \2"),
+    (re.compile(r"(?i)\bes\s+(el|la)\s+únic[oa]\s+que\b"), "es un local que"),
+    (re.compile(r"(?i)\búnicamente\s+"), ""),
+    (re.compile(r"(?i)\bsolo\s+(?=en\s+\*)"), ""),
+    (re.compile(r"(?i)\bsolamente\s+(?=en\s+\*)"), ""),
+]
+
+
+def quitar_exclusividad(ctx: Contexto, t: str) -> str:
+    """15/12 (asistente del centro comercial): «el único restaurante que tiene perros calientes es HAMBURGO 1718»
+    y Mero Merito también vende. Una búsqueda que trae un local no prueba que sea el único. Se quita la
+    exclusividad, salvo que los datos del turno la digan («el único punto de distribución en Santander»)."""
+    if not t or not re.search(r"(?i)únic|solo en \*|solamente en \*", t):
+        return t
+    if "unic" in _texto_de_los_datos(ctx):
+        return t
+    nuevo = t
+    for patron, cambio in _UNICO:
+        nuevo = patron.sub(lambda m, c=cambio: m.expand(c)[:1].upper() + m.expand(c)[1:]
+                           if m.group(0)[:1].isupper() else m.expand(c), nuevo)
+    if nuevo != t:
+        # «Solo en *X*…» → «en *X*…»: mayúscula si quedó al comienzo de la frase
+        nuevo = re.sub(r"(^|\n|[.!?]\s+|¡)(en|lo)\b(?=\s)", lambda m: m.group(1) + m.group(2).capitalize(), nuevo)
+        ctx.traza.alerta("la respuesta afirmaba que un local es el único (no lo dicen los datos): se quitó")
+    return nuevo
+
+
+_LINK_MD = re.compile(r"\[([^\]\n]{1,60})\]\((https?://[^)\s]+)\)")
+
+
+def sin_links_markdown(t: str) -> str:
+    """WhatsApp no muestra «[WhatsApp](https://wa.me/…)»: se deja «WhatsApp: https://wa.me/…» (10/12, Tennis)."""
+    return _LINK_MD.sub(lambda m: m.group(2) if normalizar(m.group(1)) in normalizar(m.group(2))
+                        else f"{m.group(1)}: {m.group(2)}", t or "")
+
+
 _SALUDO_INICIAL = re.compile(r"^\s*¡?\s*(?:[Hh]ola|[Bb]uenas(?: tardes| noches)?|[Bb]uenos d[ií]as)\b\s*,?\s*"
                              r"(?:[A-ZÁÉÍÓÚÑ][\wáéíóúñ]*)?\s*[!¡.,]*\s*(?:[😊👋🙌]\s*)?")
 
@@ -663,6 +735,9 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
         pass
     t = quitar_numeros_privados(ctx, t)
     t = quitar_indicaciones_inventadas(ctx, r.flujo, t)
+    t = quitar_zonas_inventadas(ctx, r.flujo, t)
+    t = quitar_exclusividad(ctx, t)
+    t = sin_links_markdown(t)
     try:
         from ..flujos.locales import quitar_rubros_como_lugar
         t = quitar_rubros_como_lugar(ctx, t)       # «la zona de Entidades Financieras» (lo decía también servicios)

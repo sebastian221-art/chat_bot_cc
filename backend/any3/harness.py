@@ -187,8 +187,11 @@ def _datos(ctx, el, d) -> tuple[str, Datos | None]:
             sumar_eventos_del_local(ctx, locs[0].nombre, datos)
             sumar_promos_del_local(ctx, locs[0].nombre, datos)
             if not el.es_local_concreto:
-                datos.hechos["nota"] = (f"Es el ÚNICO local que encontré para «{el.busqueda or ctx.mensaje}»: "
-                                        f"dilo así, con naturalidad, y da sus datos.")
+                # 15/12: decía «Es el ÚNICO local…» y Any respondía «el único restaurante que tiene perros
+                # calientes es HAMBURGO» (Mero Merito también vende). Nunca se afirma exclusividad.
+                datos.hechos["nota"] = (f"Este local tiene lo que busca («{el.busqueda or ctx.mensaje}»): da sus datos. "
+                                        "NO digas que es el único ni «solo aquí» (puede haber otros que también lo "
+                                        "tengan).")
             if el.tambien_producto:
                 datos.hechos["tambien_puede_ser_producto"] = (
                     f"«{ctx.mensaje}» es el nombre de esta tienda, pero también puede ser el producto "

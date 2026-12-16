@@ -58,6 +58,8 @@ locales:
     generales: [comida, comer, almorzar, almuerzo, cenar, cena, restaurante, restaurantes, hambre]
     especificos: [pizza, pizzas, sushi, pollo, broaster, arepa, arepas, empanada, empanadas, wok, comida china, comida arabe]
   hamburguesa: [hamburguesa, hamburguesas, burger, burgers]
+  # 15/12: «perros calientes» no encontraba a Mero Merito (dice «Hot Dog») y Any dijo que HAMBURGO era el único
+  perro_caliente: [perro caliente, perros calientes, perrito caliente, perritos calientes, hot dog, hot dogs, hotdog, hotdogs]
   helado: [helado, helados, heladeria, paleta, paletas]
   cafe: [cafe, cafes, cafeteria, tinto, capuchino]
   celular: [celular, celulares, telefono movil, smartphone, iphone, android]

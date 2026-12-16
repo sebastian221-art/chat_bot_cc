@@ -468,8 +468,9 @@ class Locales(Flujo):
             elif link:
                 hechos["carta_link"] = link
             else:
-                hechos["carta"] = ("este local no tiene carta cargada: dilo claro; si tiene Instagram, dile que ahí "
-                                   "puede ver sus productos, y ofrece su WhatsApp para pedirla")
+                hechos["carta"] = ("la carta de este local no la tengo a la mano: dilo así, con calidez (NUNCA «no está "
+                                   "cargada» ni «en nuestro sistema»); si tiene Instagram, dile que ahí puede ver sus "
+                                   "productos, y ofrece su WhatsApp para pedirla")
         elif pide == "instagram":
             ig = instagram_de(loc)
             hechos["instagram"] = ig or "no tengo el Instagram de este local: dilo y ofrece su WhatsApp"
@@ -578,9 +579,9 @@ class Locales(Flujo):
             if not any(r.nombre_exacto for r in relevantes):
                 # 11/11 «Gomitas»: la IA escribió «tienes 2 locales que venden gomitas:» y no puso ninguno
                 datos.meta["de_busqueda"] = True
-                datos.hechos["nota"] = (f"Buscó «{termino}» y el ÚNICO local que lo tiene es {seleccion[0].nombre}. "
-                                        f"Dilo así («{seleccion[0].nombre} es el local que tiene …») y da su ficha. "
-                                        f"NO digas que hay más locales, no des una cantidad y no nombres otros locales.")
+                datos.hechos["nota"] = (f"Buscó «{termino}»: {seleccion[0].nombre} lo tiene. Dilo así («en "
+                                        f"{seleccion[0].nombre} encuentras …») y da su ficha. NO digas que es el único, "
+                                        f"no des una cantidad y no nombres otros locales.")
             return datos
         return self._datos_lista(seleccion, termino, pide)
 

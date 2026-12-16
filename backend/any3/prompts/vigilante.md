@@ -17,11 +17,15 @@ Marca "grave" SOLO si pasa alguna de estas cosas:
    descripción), NO tiene que ver con lo que el cliente busca. Pon su nombre exacto en "quitar".
    Ojo: si un local vende cosas de varias categorías y entre ellas está lo buscado, SÍ sirve.
 6. Da el número personal de la gerente, o datos privados.
+7. AFIRMA EXCLUSIVIDAD sin que los datos lo digan: «el único local que…», «solo en X», «únicamente aquí». Una
+   búsqueda puede traer un solo local y aun así haber otros: lo correcto es «en X encuentras…».
 
 NO es grave (pon "ok": true): estilo, emojis, longitud, que falten datos que el cliente no pidió, que la lista
 la haya puesto el sistema (las viñetas con • *Nombre* y sus contactos vienen de la base: son correctas), que la
 respuesta no mencione o no pegue las imágenes (el sistema las adjunta aparte; NUNCA pidas poner un link de imagen en el
 texto), la línea
+del centro comercial 317 432 0138 (wa.me/573174320138) y el Punto de Información (Pasillo Barichara) — son datos
+oficiales fijos aunque no vengan en este turno —, la línea
 "De paso:" con una novedad del centro comercial, el aviso de datos personales, que una lista de eventos o actividades
 sea CORTA (una línea por actividad con día, hora y nombre, sin descripciones, invitados ni tarifas: así se pide; NO
 exijas agregar detalles ni el lugar de cada una si ya va en el título del bloque).
