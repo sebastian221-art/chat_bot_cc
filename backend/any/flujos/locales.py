@@ -284,7 +284,7 @@ def linea_lista(loc: Local, con_horario: bool = False) -> str:
     if loc.whatsapp:
         contactos.append(f"👉 {loc.whatsapp}")
     elif loc.fijo:
-        contactos.append(f"☎️ solo fijo: {loc.fijo}")
+        contactos.append(f"☎️ {loc.aviso_llamar}: {loc.fijo}")
     ig = instagram_de(loc)
     if ig:
         contactos.append(f"📸 {ig}")
@@ -811,6 +811,8 @@ class Locales(Flujo):
             if l.get("whatsapp"):
                 partes.append(f"👉 {l['whatsapp']}")
             elif l.get("solo_telefono_fijo"):
-                partes.append(f"☎️ Solo tiene número fijo: {l['solo_telefono_fijo'].split(' (')[0]}, puedes llamar ahí.")
+                num = l['solo_telefono_fijo'].split(' (')[0]
+                partes.append(f"☎️ Su número es solo para llamadas: {num}." if "solo para llamadas" in l["solo_telefono_fijo"]
+                              else f"☎️ Solo tiene número fijo: {num}, puedes llamar ahí.")
             return "\n".join(partes)
         return None

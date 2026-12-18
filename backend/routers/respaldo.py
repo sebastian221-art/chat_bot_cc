@@ -41,7 +41,7 @@ MAX_CELDA = 32000          # límite de Excel por celda: 32.767 caracteres
 MAX_FILAS = 1_000_000      # límite de Excel por hoja: 1.048.576 filas
 
 ZONAS_OFICIALES = ["Pasillo Barichara", "Pasillo Vélez", "Pasillo Socorro", "Pasillo Charalá", "Pasillo Páramo",
-                   "Pasillo Curití", "Plaza Principal", "Zona Terrazas", "Plazoleta de Comidas La Ceiba",
+                   "Pasillo Curití", "Plaza Principal", "Segundo Piso", "Plazoleta Dunas", "Plazoleta de Comidas La Ceiba",
                    "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar", "Torre Médica",
                    "Oficinas Administrativas", "Pasillo Pinchote", "Plazoleta Guanentá", "Lobby Torre Empresarial",
                    "Zona de Parqueaderos", "Pasillo La Ceiba", "Pasillo Jumbo", "Miradores del Fonce",
@@ -155,7 +155,7 @@ def revisar(db: Session) -> list[list]:
         zona = (s.location_hint or "").strip()
         es_torre = "torre" in _norm(f"{s.category} {s.location_hint} {s.description}")
         if not zona and not es_torre:
-            rv.add("Alta", "Locales", reg, "No tiene zona.", "Pon la zona (Pasillo, Plaza, Terrazas…).", s.id)
+            rv.add("Alta", "Locales", reg, "No tiene zona.", "Pon la zona (Pasillo, Plaza, Segundo Piso…).", s.id)
         elif zona and not es_torre and not any(_norm(z) in _norm(zona) for z in ZONAS_OFICIALES):
             rv.add("Media", "Locales", reg, f"Zona «{zona}» no es una de las zonas oficiales.",
                    "Usa el nombre exacto de la zona.", s.id)

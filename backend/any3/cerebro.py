@@ -308,7 +308,12 @@ def _pasillo_completo(ctx, d, e, _nz) -> None:
     ROOTT+CO, VILLA SHOES, OXFORD y Polito. Si piden los locales de una zona, la lista la arma el código con TODOS
     los locales cuya zona es esa."""
     t = _nz(ctx.mensaje)
-    if e.accion not in ("locales", "no_hay") or e.es_local_concreto or not _LISTA_DE_ZONA.search(t):
+    t = re.sub(r"\bzona (de )?terrazas?\b|\bterrazas\b", "segundo piso", t)     # 18/12: «Zona Terrazas» es el Segundo Piso
+    # 18/12: «Segundo Piso» es el nombre de una zona: «¿qué hay en el segundo piso?» puede llegar como "aclarar"
+    nombra_zona_piso = bool(re.search(r"\bsegundo piso\b", t)) and not re.search(r"\btorre|consultorio|oficina", t)
+    if e.accion not in ("locales", "no_hay") and not (e.accion == "aclarar" and nombra_zona_piso):
+        return
+    if e.es_local_concreto or not (_LISTA_DE_ZONA.search(t) or nombra_zona_piso):
         return
     zonas = {}
     for i, l in (d.locales or {}).items():

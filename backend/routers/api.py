@@ -870,7 +870,7 @@ async def import_cine_excel(file: UploadFile = File(...), db: Session = Depends(
         cine = Store(
             name="Cinelandia Múltiplex", local_number="CINE", floor="Nivel 3",
             category="Cine", description="Cine del Centro Comercial El Puente.",
-            location_hint="Zona Terrazas", tags="cine, cinelandia, películas, peliculas, cartelera, funciones",
+            location_hint="Segundo Piso", tags="cine, cinelandia, películas, peliculas, cartelera, funciones",
             active=True,
         )
         db.add(cine)

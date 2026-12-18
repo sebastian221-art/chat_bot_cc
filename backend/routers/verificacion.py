@@ -237,7 +237,7 @@ def construir(db: Session) -> bytes:
         ["5. Sube el archivo en el panel con «Importar verificación». Solo se aplica lo que cambió."],
         [], ["No borres filas ni cambies los id. Para crear un registro nuevo escribe «nuevo» en la columna id."],
         ["Zonas válidas: Pasillo Barichara, Pasillo Vélez, Pasillo Socorro, Pasillo Charalá, Pasillo Páramo, "
-         "Pasillo Curití, Pasillo Pinchote, Plaza Principal, Zona Terrazas, Plazoleta de Comidas La Ceiba, "
+         "Pasillo Curití, Pasillo Pinchote, Plaza Principal, Segundo Piso, Plazoleta de Comidas La Ceiba, Plazoleta Dunas, "
          "Plazoleta Guanentá, Paseo de la Cruz, Paseo San Gil, Paseo Chicamocha, Dunas Club Bar, "
          "Lobby Torre Empresarial, Zona de Parqueaderos, Torre Médica, Oficinas Administrativas."],
         ["Fechas siempre en número: 31/10/2026. Teléfonos: el celular de 10 dígitos (para el link de WhatsApp)."],

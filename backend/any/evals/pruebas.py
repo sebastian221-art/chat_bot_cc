@@ -1462,6 +1462,50 @@ def test_trazas_del_16_12():
     assert e.ids == ["L3"]
 
 
+def test_base_del_18_12():
+    """18/12, base devuelta por el centro comercial: «Zona Terrazas» no existe, se llama «Segundo Piso» (y HAMBURGO
+    queda en la «Plazoleta Dunas»); el número de Mercagan es solo para llamadas: nada de link de WhatsApp."""
+    from types import SimpleNamespace as N
+    from any.conocimiento import catalogo
+    from any.conocimiento.catalogo import SOLO_LLAMADAS, ZONAS_OFICIALES, Local
+    from any.conocimiento.texto import normalizar
+    from any.nucleo import guardias
+    from any3.cerebro import _pasillo_completo
+    assert "Segundo Piso" in ZONAS_OFICIALES and "Plazoleta Dunas" in ZONAS_OFICIALES
+    assert "Zona Terrazas" not in ZONAS_OFICIALES + guardias.ZONAS
+    assert SOLO_LLAMADAS.search("El número 318 991 1535 es solo para llamadas: no reciben WhatsApp.")
+    assert SOLO_LLAMADAS.search("No reciben whastp, solo llamadas")
+    assert not SOLO_LLAMADAS.search("Pedidos por WhatsApp o llamadas al 318")
+    loc = Local(id=1, nombre="Mercagan", numero="", zona="Plazoleta de Comidas La Ceiba", rubro="Restaurante",
+                productos=[], descripcion="", horario="", telefono="3189911535", whatsapp=None, carta_link=None,
+                categoria="", es_torre=False, es_servicio=False, es_cine=False, solo_llamadas=True)
+    f = loc.ficha()
+    assert loc.fijo == "318 991 1535" and "whatsapp" not in f and "solo para llamadas" in f["solo_telefono_fijo"], f
+    al = []
+    original = catalogo.locales
+    catalogo.locales = lambda db: [loc]
+    try:
+        ctx = N(db=None, traza=N(alerta=al.append))
+        t = guardias.sin_whatsapp_de_solo_llamadas(ctx, "*MERCAGAN* 👉 WhatsApp: https://wa.me/573189911535")
+        assert t == "*MERCAGAN* 👉 318 991 1535 (solo llamadas)", t
+        assert guardias.sin_whatsapp_de_solo_llamadas(ctx, "👉 https://wa.me/573001112233") == "👉 https://wa.me/573001112233"
+    finally:
+        catalogo.locales = original
+    # «¿qué hay en el segundo piso?» son los locales de la zona «Segundo Piso», aunque el cerebro pida aclarar
+    d = N(locales={"L1": N(nombre="Cinelandia", zona="Segundo Piso", es_torre=False),
+                   "L2": N(nombre="Casino", zona="Segundo Piso", es_torre=False),
+                   "L3": N(nombre="HAMBURGO", zona="Plazoleta Dunas", es_torre=False),
+                   "L4": N(nombre="Clínica", zona="", es_torre=True)})
+    for msg in ("qué hay en el segundo piso", "que locales hay en la zona terrazas"):
+        e = N(accion="aclarar", ids=[], es_local_concreto=False, tambien=[], certeza="baja")
+        _pasillo_completo(N(mensaje=msg, traza=N(alerta=al.append)), d, e, normalizar)
+        assert e.accion == "locales" and sorted(e.ids) == ["L1", "L2"], (msg, e)
+    e = N(accion="aclarar", ids=[], es_local_concreto=False, tambien=[], certeza="baja")
+    _pasillo_completo(N(mensaje="qué consultorios hay en el segundo piso de la torre", traza=N(alerta=al.append)), d, e,
+                      normalizar)
+    assert e.accion == "aclarar"
+
+
 def test_hilo_se_renueva_solo():
     """26/11: el hilo no se pega a temas viejos. Después de una pausa larga lo anterior no es contexto, y lo
     recordado (local, evento…) que no se vuelve a mencionar en 3 turnos se olvida solo."""

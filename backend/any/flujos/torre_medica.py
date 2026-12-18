@@ -36,7 +36,7 @@ def linea_consultorio(l: Local) -> str:
     s = f"• *{l.nombre}*" + (f" ({esp})" if esp else "") + (f" — {lugar}" if lugar else "")
     if l.whatsapp:
         return s + f" · 👉 {l.whatsapp}"
-    return s + (f" · ☎️ solo fijo: {l.fijo}" if l.fijo else "")
+    return s + (f" · ☎️ {l.aviso_llamar}: {l.fijo}" if l.fijo else "")
 
 
 _SALUD = re.compile(r"medic|odont|ortodon|dermat|salud|clinic|cirug|cirujan|renal|nefro|dialisis|respirat|nutric|"

@@ -271,7 +271,7 @@ def _corregir_pasillos(ctx: Contexto, t: str) -> str:
 
 
 NOMBRES_FIJOS = {"Punto de Información", "Torre Médica", "Plazoleta de Comidas La Ceiba", "Plaza Principal",
-                 "Zona Terrazas", "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar",
+                 "Segundo Piso", "Plazoleta Dunas", "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar",
                  "Cinelandia Múltiplex", "Pasillo Pinchote", "Plazoleta Guanentá", "Lobby Torre Empresarial",
                  "Zona de Parqueaderos", "Pasillo La Ceiba", "Pasillo Jumbo", "Miradores del Fonce",
                  "Cajasan Local 301"}
@@ -595,7 +595,7 @@ def quitar_indicaciones_inventadas(ctx: Contexto, flujo: str, t: str) -> str:
     return nuevo
 
 
-ZONAS = ["Plaza Principal", "Zona Terrazas", "Plazoleta de Comidas La Ceiba", "Plazoleta La Ceiba", "Plazoleta Guanentá",
+ZONAS = ["Plaza Principal", "Segundo Piso", "Plazoleta Dunas", "Plazoleta de Comidas La Ceiba", "Plazoleta La Ceiba", "Plazoleta Guanentá",
          "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar", "Lobby Torre Empresarial",
          "Zona de Parqueaderos"] + [f"Pasillo {p}" for p in PASILLOS]
 
@@ -741,6 +741,25 @@ def _zonas_con_piso(ctx) -> set:
         return set()
 
 
+def sin_whatsapp_de_solo_llamadas(ctx: Contexto, t: str) -> str:
+    """18/12 (Mercagan): «el número es solo para llamadas, no reciben WhatsApp; no enviar link de WhatsApp».
+    Si la respuesta trae un link wa.me de un local así, se cambia por el número para llamar."""
+    if "wa.me/" not in t:
+        return t
+    try:
+        from ..conocimiento.catalogo import locales
+        solo = [l for l in locales(ctx.db) if l.solo_llamadas and l.fijo]
+    except Exception:
+        return t
+    for l in solo:
+        d = solo_digitos(l.telefono)
+        patron = re.compile(rf"(?:WhatsApp:?\s*)?https?://wa\.me/(?:57)?{d}\b\S*", re.IGNORECASE)
+        if patron.search(t):
+            t = patron.sub(f"{l.fijo} (solo llamadas)", t)
+            ctx.traza.alerta(f"link de WhatsApp de {l.nombre} quitado: su número es solo para llamadas")
+    return t
+
+
 def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
     t = r.texto or ""
     t = _ID_INTERNO.sub("", t)
@@ -767,6 +786,7 @@ def revisar_salida(ctx: Contexto, r: Respuesta) -> Respuesta:
     t = quitar_exclusividad(ctx, t)
     t = promos_del_local_completas(ctx, r.flujo, t)
     t = sin_links_markdown(t)
+    t = sin_whatsapp_de_solo_llamadas(ctx, t)
     try:
         from ..flujos.locales import quitar_rubros_como_lugar
         t = quitar_rubros_como_lugar(ctx, t)       # «la zona de Entidades Financieras» (lo decía también servicios)

@@ -3,7 +3,7 @@ Catálogo normalizado de lo que hay en el centro comercial, leído de la base
 de datos compartida (la misma que edita el panel).
 
 Convierte cada fila de `stores` en un `Local` limpio:
-  - zona     = location_hint (Pasillo Barichara, Zona Terrazas…). Nunca "Nivel"/"Piso".
+  - zona     = location_hint (Pasillo Barichara, Segundo Piso…). Nunca "Nivel"/"Piso".
   - piso     = solo para la Torre Médica (ahí sí se da el piso del consultorio).
   - rubro    = primer elemento de los tags si es un rubro conocido (así viene del Excel).
   - productos= el resto de los tags, sin el nombre del local ni palabras genéricas.
@@ -23,15 +23,20 @@ from .texto import link_whatsapp, normalizar, raices, telefono_fijo
 
 ZONAS_OFICIALES = [
     "Pasillo Barichara", "Pasillo Vélez", "Pasillo Socorro", "Pasillo Charalá", "Pasillo Páramo",
-    "Pasillo Curití", "Plaza Principal", "Zona Terrazas", "Plazoleta de Comidas La Ceiba", "Paseo de la Cruz",
+    "Pasillo Curití", "Plaza Principal", "Segundo Piso", "Plazoleta de Comidas La Ceiba", "Paseo de la Cruz",
     "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar", "Pasillo Pinchote", "Plazoleta Guanentá",
     "Lobby Torre Empresarial", "Zona de Parqueaderos",
     "Pasillo La Ceiba", "Pasillo Jumbo", "Miradores del Fonce", "Cajasan Local 301",   # base del 14/11
+    "Plazoleta Dunas",   # 18/12: «Zona Terrazas» no existe; el centro comercial la llama «Segundo Piso»
 ]
 TAGS_GENERICOS = {"torre medica", "consultorio", "oficina", "salud", "administracion", "servicios", "mall", "cine"}
 CATEGORIAS_TORRE = {"torre medica y empresarial"}
 CATEGORIAS_SERVICIO = {"servicios del centro comercial"}
 TTL_S = 60
+# 18/12 (Mercagan): «El número es solo para llamadas. No reciben WhatsApp… no enviar link de WhatsApp».
+# Si la descripción del local lo dice, Any no arma link de WhatsApp: da el número para llamar.
+SOLO_LLAMADAS = re.compile(r"\bsolo (es )?(para )?llamadas\b|\bno (reciben|recibe|tienen|tiene|atienden|atiende|"
+                           r"contestan|responden)\s+(por\s+)?(whats\w*|wasap|wpp)", re.IGNORECASE)
 
 
 @dataclass
@@ -52,6 +57,7 @@ class Local:
     es_servicio: bool
     es_cine: bool
     piso: str | None = None
+    solo_llamadas: bool = False                 # su número no recibe WhatsApp (lo dice la descripción)
     fotos: dict = field(default_factory=dict)   # etiqueta → url (portada, carta, otra)
     # Precalculado para buscar rápido
     raices_nombre: set = field(default_factory=set)
@@ -64,7 +70,16 @@ class Local:
     @property
     def fijo(self) -> str | None:
         """Número para llamar cuando el local solo tiene fijo (sin WhatsApp)."""
-        return None if self.whatsapp else telefono_fijo(self.telefono)
+        if self.whatsapp:
+            return None
+        if self.solo_llamadas:
+            d = re.sub(r"\D", "", self.telefono or "")
+            return f"{d[:3]} {d[3:6]} {d[6:]}" if len(d) == 10 else (self.telefono or None)
+        return telefono_fijo(self.telefono)
+
+    @property
+    def aviso_llamar(self) -> str:
+        return "solo llamadas" if self.solo_llamadas else "solo fijo"
 
     def ficha(self, completa: bool = False) -> dict:
         """Lo que se le entrega al modelo. Sin IDs internos visibles."""
@@ -79,7 +94,9 @@ class Local:
         if self.whatsapp:
             d["whatsapp"] = self.whatsapp
         elif self.fijo:
-            d["solo_telefono_fijo"] = f"{self.fijo} (no tiene WhatsApp: que llamen a ese número)"
+            d["solo_telefono_fijo"] = (f"{self.fijo} (es solo para llamadas, no reciben WhatsApp: que llamen a ese "
+                                       f"número; NO armes link de WhatsApp)" if self.solo_llamadas else
+                                       f"{self.fijo} (no tiene WhatsApp: que llamen a ese número)")
         if completa:
             d.update({"rubro": self.rubro, "que_vende": ", ".join(self.productos[:25]),
                       "descripcion": self.descripcion,
@@ -208,7 +225,8 @@ def _construir(db: Session) -> dict:
             id=s.id, nombre=s.name.strip(), numero=(s.local_number or "").strip(), zona=_zona(s),
             rubro=rubro, productos=productos, descripcion=(s.description or "").strip(),
             horario=(s.schedule or "").strip(), telefono=(s.phone or "").strip(),
-            whatsapp=link_whatsapp(s.phone), carta_link=(s.catalogo_link or "").strip() or None,
+            whatsapp=None if SOLO_LLAMADAS.search(s.description or "") else link_whatsapp(s.phone),
+            solo_llamadas=bool(SOLO_LLAMADAS.search(s.description or "")), carta_link=(s.catalogo_link or "").strip() or None,
             categoria=s.category or "", es_torre=es_torre, es_servicio=cat in CATEGORIAS_SERVICIO,
             es_cine=cat == "cine", piso=piso, fotos=fotos,
         )
