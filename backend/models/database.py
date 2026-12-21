@@ -47,5 +47,23 @@ def get_db():
         db.close()
 
 
+# Columnas agregadas después de creada la tabla: create_all no las agrega solo (solo crea tablas nuevas).
+COLUMNAS_NUEVAS = [("entity_photos", "caption", "VARCHAR(120)")]
+
+
+def _agregar_columnas_nuevas():
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    for tabla, columna, tipo in COLUMNAS_NUEVAS:
+        try:
+            if tabla in insp.get_table_names() and columna not in {c["name"] for c in insp.get_columns(tabla)}:
+                with engine.begin() as con:
+                    con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}"))
+                print(f"  ✅  Columna nueva {tabla}.{columna}")
+        except Exception as e:     # nunca tumbar el arranque por esto
+            print(f"  ⚠️  No se pudo agregar {tabla}.{columna}: {e}")
+
+
 def create_tables():
     Base.metadata.create_all(bind=engine)
+    _agregar_columnas_nuevas()

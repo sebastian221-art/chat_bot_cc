@@ -1,7 +1,7 @@
 // 📄 ARCHIVO: panel/components/EntityPhotoGallery.tsx
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { getEntityPhotos, addEntityPhoto, deleteEntityPhoto, uploadImage, EntityPhoto } from '@/lib/api'
+import { getEntityPhotos, addEntityPhoto, deleteEntityPhoto, captionEntityPhoto, uploadImage, EntityPhoto } from '@/lib/api'
 import { Upload, X, Loader2, ImageOff } from 'lucide-react'
 
 // Etiquetas disponibles por tipo — debe coincidir con ENTITY_LABELS del backend
@@ -45,6 +45,8 @@ export default function EntityPhotoGallery({ entityType, entityId, accent = 'ind
   const [uploading, setUploading] = useState(false)
   const labels = LABELS_BY_TYPE[entityType] || LABELS_BY_TYPE.knowledge
   const [newLabel, setNewLabel] = useState(labels[0].value)
+  // De qué es la foto («Cajero Bancolombia»): Any manda la foto que corresponde a lo que preguntan
+  const [newCaption, setNewCaption] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const load = async () => {
@@ -82,13 +84,24 @@ export default function EntityPhotoGallery({ entityType, entityId, accent = 'ind
     setUploading(true)
     try {
       const url = await uploadImage(file)
-      await addEntityPhoto(entityType, entityId, { photo_url: url, label: newLabel })
+      await addEntityPhoto(entityType, entityId, { photo_url: url, label: newLabel, caption: newCaption.trim() })
+      setNewCaption('')
       await load()
     } catch (err: any) {
       alert('Error al subir: ' + err.message)
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const handleCaption = async (photoId: number, caption: string, anterior: string) => {
+    if (caption.trim() === (anterior || '').trim()) return
+    try {
+      await captionEntityPhoto(entityType, entityId, photoId, caption.trim())
+      await load()
+    } catch (err: any) {
+      alert('Error al guardar el nombre: ' + err.message)
     }
   }
 
@@ -105,8 +118,12 @@ export default function EntityPhotoGallery({ entityType, entityId, accent = 'ind
   return (
     <div>
       <label className="text-zinc-400 text-xs font-semibold block mb-1.5">
-        Fotos <span className="text-zinc-600 font-normal">(puedes subir varias, cada una con su etiqueta)</span>
+        Fotos <span className="text-zinc-600 font-normal">(puedes subir varias, cada una con su nombre)</span>
       </label>
+      <p className="text-zinc-600 text-[11px] mb-2">
+        Ponle nombre a cada foto (ej. «Cajero Bancolombia»): si el cliente pregunta por uno, Any manda solo esa foto;
+        si pregunta en general, las manda todas.
+      </p>
 
       {loading ? (
         <p className="text-zinc-600 text-xs py-3">Cargando fotos...</p>
@@ -117,7 +134,8 @@ export default function EntityPhotoGallery({ entityType, entityId, accent = 'ind
       ) : (
         <div className="grid grid-cols-3 gap-2 mb-3">
           {photos.map(p => (
-            <div key={p.id} className="relative group">
+            <div key={p.id} className="flex flex-col gap-1">
+            <div className="relative group">
               <img
                 src={p.photo_url}
                 alt={p.label}
@@ -135,10 +153,26 @@ export default function EntityPhotoGallery({ entityType, entityId, accent = 'ind
                 <X size={11} />
               </button>
             </div>
+            <input
+              defaultValue={p.caption || ''}
+              placeholder="Nombre de la foto"
+              maxLength={120}
+              onBlur={e => handleCaption(p.id, e.target.value, p.caption || '')}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur() } }}
+              className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1 text-white text-[11px] focus:outline-none focus:border-indigo-500"
+            />
+            </div>
           ))}
         </div>
       )}
 
+      <input
+        value={newCaption}
+        onChange={e => setNewCaption(e.target.value)}
+        placeholder="Nombre de la foto que vas a subir (ej. Cajero Bancolombia)"
+        maxLength={120}
+        className="w-full mb-2 bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500"
+      />
       <div className="flex gap-2">
         <select
           value={newLabel}

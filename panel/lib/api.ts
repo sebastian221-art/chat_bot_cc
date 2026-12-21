@@ -219,9 +219,10 @@ export const addStorePhoto    = (storeId: number, d: StorePhoto)   => req(`/stor
 export const deleteStorePhoto = (storeId: number, photoId: number) => req(`/stores/${storeId}/photos/${photoId}`, { method: 'DELETE' })
 
 // ── Galería de fotos genérica — Eventos, Sorteos, Conocimiento, Zonas ────
-export interface EntityPhoto { id?: number; entity_type?: string; entity_id?: number; photo_url: string; label: string; label_display?: string }
+export interface EntityPhoto { id?: number; entity_type?: string; entity_id?: number; photo_url: string; label: string; label_display?: string; caption?: string }
 export const getEntityPhotos   = (entityType: string, entityId: number)                  => req(`/photos/${entityType}/${entityId}`)
 export const addEntityPhoto    = (entityType: string, entityId: number, d: EntityPhoto)  => req(`/photos/${entityType}/${entityId}`, { method: 'POST', body: JSON.stringify(d) })
+export const captionEntityPhoto = (entityType: string, entityId: number, photoId: number, caption: string) => req(`/photos/${entityType}/${entityId}/${photoId}`, { method: 'PATCH', body: JSON.stringify({ caption }) })
 export const deleteEntityPhoto = (entityType: string, entityId: number, photoId: number) => req(`/photos/${entityType}/${entityId}/${photoId}`, { method: 'DELETE' })
 
 // ── Gestiones completas de domicilio (carta + datos + link personalizado) ──

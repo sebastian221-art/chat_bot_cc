@@ -1506,6 +1506,62 @@ def test_base_del_18_12():
     assert e.accion == "aclarar"
 
 
+def test_base_del_21_12():
+    """21/12: «ese pasillo Jumbo no existe, se llama Paseo San Gil»; solo hay 2 pisos y dieron el de cada local."""
+    from types import SimpleNamespace as N
+    from any.conocimiento.catalogo import ZONAS_OFICIALES, Local
+    from any.flujos.locales import linea_lista
+    from any.nucleo import guardias
+    assert "Pasillo Jumbo" not in ZONAS_OFICIALES + guardias.ZONAS
+    al = []
+    t = guardias._corregir_pasillos(N(traza=N(alerta=al.append)), "Levi's queda en el Pasillo Jumbo, local 114.")
+    assert "Paseo San Gil" in t and "Pasillo Jumbo" not in t, t
+    loc = Local(id=1, nombre="Levi's", numero="114", zona="Paseo San Gil", rubro="Moda", productos=[], descripcion="",
+                horario="", telefono="3232441717", whatsapp="https://wa.me/573232441717", carta_link=None, categoria="",
+                es_torre=False, es_servicio=False, es_cine=False, piso="Primer piso")
+    assert loc.ficha()["piso"] == "Primer piso"
+    assert linea_lista(loc).startswith("• *Levi's* — Paseo San Gil · Primer piso"), linea_lista(loc)
+    loc.zona, loc.piso = "Segundo Piso", "Segundo piso"
+    assert linea_lista(loc).startswith("• *Levi's* — Segundo Piso\n"), linea_lista(loc)
+
+
+def test_fotos_con_nombre_de_conocimiento():
+    """21/12: los cajeros tienen una foto cada uno. Con nombre («Cajero Bancolombia») Any manda la que preguntan;
+    si preguntan en general, todas. La columna caption se agrega sola en una base vieja."""
+    from models.database import SessionLocal, _agregar_columnas_nuevas
+    from models.entity_photo import EntityPhoto
+    from models.knowledge import KnowledgeEntry
+    from any.conocimiento.buscador import Fragmento
+    from any.flujos.servicios_mall import fotos_de_conocimiento
+    _agregar_columnas_nuevas()
+    db = SessionLocal()
+    k = KnowledgeEntry(title="Cajeros (prueba fotos)", content="Hay cajeros Davivienda, Banco de Bogotá y Bancolombia.",
+                       active=True)
+    db.add(k)
+    db.commit()
+    fotos = [EntityPhoto(entity_type="knowledge", entity_id=k.id, photo_url=f"https://x/{n}.jpg", label="principal",
+                         caption=c) for n, c in enumerate(["Cajero Davivienda", "Cajero Banco de Bogotá",
+                                                           "Cajero Bancolombia"])]
+    db.add_all(fotos)
+    db.commit()
+    try:
+        fr = [Fragmento(k.title, k.content, "conocimiento", id=k.id)]
+        uno = fotos_de_conocimiento(db, fr, "dónde está el cajero de bancolombia?")
+        assert [a.leyenda for a in uno] == ["Cajero Bancolombia"], uno
+        bog = fotos_de_conocimiento(db, fr, "hay cajero del banco de bogota")
+        assert [a.leyenda for a in bog] == ["Cajero Banco de Bogotá"], bog
+        todos = fotos_de_conocimiento(db, fr, "dónde hay cajeros?")
+        assert len(todos) == 3 and all(a.tipo == "imagen" and a.url for a in todos), todos
+        otro = fotos_de_conocimiento(db, [Fragmento("Parqueadero", "x", "info_mall")] + fr, "cuánto vale el parqueadero")
+        assert otro == [], otro      # la respuesta principal no es la de los cajeros: no se mandan sus fotos
+    finally:
+        for f in fotos:
+            db.delete(f)
+        db.delete(k)
+        db.commit()
+        db.close()
+
+
 def test_hilo_se_renueva_solo():
     """26/11: el hilo no se pega a temas viejos. Después de una pausa larga lo anterior no es contexto, y lo
     recordado (local, evento…) que no se vuelve a mencionar en 3 turnos se olvida solo."""

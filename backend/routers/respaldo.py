@@ -44,7 +44,7 @@ ZONAS_OFICIALES = ["Pasillo Barichara", "Pasillo Vélez", "Pasillo Socorro", "Pa
                    "Pasillo Curití", "Plaza Principal", "Segundo Piso", "Plazoleta Dunas", "Plazoleta de Comidas La Ceiba",
                    "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar", "Torre Médica",
                    "Oficinas Administrativas", "Pasillo Pinchote", "Plazoleta Guanentá", "Lobby Torre Empresarial",
-                   "Zona de Parqueaderos", "Pasillo La Ceiba", "Pasillo Jumbo", "Miradores del Fonce",
+                   "Zona de Parqueaderos", "Pasillo La Ceiba", "Miradores del Fonce",
                    "Cajasan Local 301"]   # las 4 últimas: base del 14/11
 
 

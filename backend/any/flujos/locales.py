@@ -279,7 +279,10 @@ def linea_lista(loc: Local, con_horario: bool = False) -> str:
         lugar = ", ".join(x for x in [loc.piso, f"oficina {loc.numero}" if loc.numero and loc.numero.upper() != "S/N" else ""] if x)
         linea = f"• *{loc.nombre}* — Torre Médica" + (f", {lugar}" if lugar else "")
     else:
-        linea = f"• *{loc.nombre}*" + (f" — {loc.zona}" if loc.zona else "")
+        lugar = [x for x in [loc.zona, getattr(loc, "piso", None)] if x]
+        if len(lugar) == 2 and normalizar(lugar[1]) in normalizar(lugar[0]):
+            lugar = lugar[:1]                      # «Segundo Piso · Segundo piso»
+        linea = f"• *{loc.nombre}*" + (f" — {' · '.join(lugar)}" if lugar else "")
     contactos = []
     if loc.whatsapp:
         contactos.append(f"👉 {loc.whatsapp}")

@@ -139,6 +139,11 @@ class StorePhotoIn(BaseModel):
 class EntityPhotoIn(BaseModel):
     photo_url: str
     label: str
+    caption: str | None = None       # de qué es la foto: «Cajero Bancolombia»
+
+
+class EntityPhotoCaptionIn(BaseModel):
+    caption: str = ""
 
 
 def _reindex(db: Session):
@@ -1575,13 +1580,31 @@ def add_entity_photo(entity_type: str, entity_id: int, photo: EntityPhotoIn, db:
     if photo.label not in valid_labels:
         raise HTTPException(status_code=400, detail=f"Etiqueta inválida para {entity_type} — debe ser una de: {valid_labels}")
 
-    new_photo = EntityPhoto(entity_type=entity_type, entity_id=entity_id, photo_url=photo.photo_url, label=photo.label)
+    caption = (photo.caption or "").strip()[:120] or None
+    new_photo = EntityPhoto(entity_type=entity_type, entity_id=entity_id, photo_url=photo.photo_url, label=photo.label,
+                            caption=caption)
     db.add(new_photo)
     db.commit()
     db.refresh(new_photo)
     _reindex(db)
     print(f"  ✅  Foto agregada a {entity_type} #{entity_id} ({photo.label})")
     return {"ok": True, "photo": new_photo.to_dict()}
+
+
+@router.patch("/photos/{entity_type}/{entity_id}/{photo_id}")
+def caption_entity_photo(entity_type: str, entity_id: int, photo_id: int, body: EntityPhotoCaptionIn,
+                         db: Session = Depends(get_db)):
+    """Cambia el nombre de la foto («Cajero Bancolombia») sin tener que borrarla y subirla otra vez."""
+    photo = (
+        db.query(EntityPhoto)
+        .filter(EntityPhoto.id == photo_id, EntityPhoto.entity_type == entity_type, EntityPhoto.entity_id == entity_id)
+        .first()
+    )
+    if not photo:
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    photo.caption = (body.caption or "").strip()[:120] or None
+    db.commit()
+    return {"ok": True, "photo": photo.to_dict()}
 
 
 @router.delete("/photos/{entity_type}/{entity_id}/{photo_id}")

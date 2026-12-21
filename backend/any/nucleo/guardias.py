@@ -246,7 +246,8 @@ def _telefonos_validos(respuesta: Respuesta, ctx: Contexto) -> set[str]:
     return validos
 
 
-PASILLOS = ["Barichara", "Vélez", "Socorro", "Charalá", "Páramo", "Curití", "Pinchote", "Jumbo"]   # Jumbo: base del 14/11
+PASILLOS = ["Barichara", "Vélez", "Socorro", "Charalá", "Páramo", "Curití", "Pinchote"]
+# 21/12: «ese pasillo Jumbo no existe, este pasillo se llama Paseo San Gil» (centro comercial)
 
 
 def _corregir_pasillos(ctx: Contexto, t: str) -> str:
@@ -259,6 +260,9 @@ def _corregir_pasillos(ctx: Contexto, t: str) -> str:
         n = normalizar(nombre)
         if n == "la":           # «Pasillo La Ceiba» (base del 14/11)
             return m.group(0)
+        if n == "jumbo":        # 21/12: no existe; es el Paseo San Gil
+            ctx.traza.alerta("«Pasillo Jumbo» no existe → Paseo San Gil")
+            return "Paseo San Gil"
         if n in oficiales:
             return f"{m.group(0)[:-len(nombre)]}{oficiales[n]}" if nombre != oficiales[n] else m.group(0)
         cerca = difflib.get_close_matches(n, list(oficiales), n=1, cutoff=0.75)
@@ -273,7 +277,7 @@ def _corregir_pasillos(ctx: Contexto, t: str) -> str:
 NOMBRES_FIJOS = {"Punto de Información", "Torre Médica", "Plazoleta de Comidas La Ceiba", "Plaza Principal",
                  "Segundo Piso", "Plazoleta Dunas", "Paseo de la Cruz", "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar",
                  "Cinelandia Múltiplex", "Pasillo Pinchote", "Plazoleta Guanentá", "Lobby Torre Empresarial",
-                 "Zona de Parqueaderos", "Pasillo La Ceiba", "Pasillo Jumbo", "Miradores del Fonce",
+                 "Zona de Parqueaderos", "Pasillo La Ceiba", "Miradores del Fonce",
                  "Cajasan Local 301"}
 CLAVES_NOMBRES = {"nombre", "lugar", "zona", "titulo", "local", "location", "donde_registrar"}
 

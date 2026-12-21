@@ -262,6 +262,12 @@ async def _datos_de_flujo(ctx, el, d, flujo_obj) -> Datos:
             f = d.info[k]
             elegidos.append(ficha_area(f["area"]) if f.get("fuente") == "areas" else
                             {"titulo": f["titulo"], "contenido": f["contenido"]})
+        # 21/12: las fotos salen de la entrada que eligió el cerebro (ej. «Cajeros automáticos»), no de otra
+        from any.conocimiento.buscador import Fragmento
+        from any.flujos.servicios_mall import fotos_de_conocimiento, poner_fotos
+        frs = [Fragmento(d.info[k]["titulo"], "", "conocimiento", id=d.info[k]["kid"])
+               for k in el.info_ids if d.info.get(k, {}).get("kid")]
+        poner_fotos(datos, fotos_de_conocimiento(ctx.db, frs, ctx.mensaje) if frs else [])
         previos = datos.hechos.get("fragmentos_relevantes") or []
         titulos = {normalizar(str(x.get("titulo") or x.get("area") or "")) for x in elegidos}
         datos.hechos["fragmentos_relevantes"] = elegidos + [p for p in previos

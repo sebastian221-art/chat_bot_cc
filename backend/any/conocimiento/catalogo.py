@@ -4,7 +4,9 @@ de datos compartida (la misma que edita el panel).
 
 Convierte cada fila de `stores` en un `Local` limpio:
   - zona     = location_hint (Pasillo Barichara, Segundo Piso…). Nunca "Nivel"/"Piso".
-  - piso     = solo para la Torre Médica (ahí sí se da el piso del consultorio).
+  - piso     = el piso del consultorio en la Torre Médica («Piso 3»). En los locales comerciales, desde el 21/12, el
+               piso real que dio el centro comercial («Primer piso», «Segundo piso»); los viejos «Nivel N» no se usan
+               (el centro comercial dijo que solo hay 2 pisos: esos niveles no eran pisos).
   - rubro    = primer elemento de los tags si es un rubro conocido (así viene del Excel).
   - productos= el resto de los tags, sin el nombre del local ni palabras genéricas.
 Descarta filas basura del Excel (nombre "Teléfono:") y duplicados.
@@ -26,7 +28,7 @@ ZONAS_OFICIALES = [
     "Pasillo Curití", "Plaza Principal", "Segundo Piso", "Plazoleta de Comidas La Ceiba", "Paseo de la Cruz",
     "Paseo San Gil", "Paseo Chicamocha", "Dunas Club Bar", "Pasillo Pinchote", "Plazoleta Guanentá",
     "Lobby Torre Empresarial", "Zona de Parqueaderos",
-    "Pasillo La Ceiba", "Pasillo Jumbo", "Miradores del Fonce", "Cajasan Local 301",   # base del 14/11
+    "Pasillo La Ceiba", "Miradores del Fonce", "Cajasan Local 301",   # base del 14/11
     "Plazoleta Dunas",   # 18/12: «Zona Terrazas» no existe; el centro comercial la llama «Segundo Piso»
 ]
 TAGS_GENERICOS = {"torre medica", "consultorio", "oficina", "salud", "administracion", "servicios", "mall", "cine"}
@@ -87,8 +89,11 @@ class Local:
         if self.es_torre:
             d["piso"] = self.piso
             d["consultorio"] = self.numero
-        elif re.search(r"\d", self.numero or ""):
-            d["numero_de_local"] = (self.numero or "").replace("_", "").strip()     # "¿en qué local está TRU?"
+        else:
+            if self.piso:
+                d["piso"] = self.piso                  # «Primer piso» / «Segundo piso» (dato del centro comercial)
+            if re.search(r"\d", self.numero or ""):
+                d["numero_de_local"] = (self.numero or "").replace("_", "").strip()     # "¿en qué local está TRU?"
         if self.telefono:
             d["telefono"] = self.telefono
         if self.whatsapp:
@@ -209,10 +214,11 @@ def _construir(db: Session) -> dict:
         rubro, productos = _rubro_y_productos(s.tags, s.name)
         if es_torre and not rubro:
             rubro = "Torre Médica y Empresarial"
-        piso = None
+        f = (s.floor or "").strip()
         if es_torre:
-            f = (s.floor or "").strip()
             piso = f if f.lower().startswith("piso") else None
+        else:
+            piso = f if re.search(r"(?i)\bpiso\b", f) else None
         fotos = {}
         try:
             for p in s.photos or []:

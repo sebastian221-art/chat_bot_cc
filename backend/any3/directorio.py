@@ -138,7 +138,7 @@ def construir(db, hoy=None, compacto: bool = False) -> Directorio:
             continue          # texto basura copiado de la página web (no es información)
         n += 1
         id_ = f"K{n}"
-        d.info[id_] = f.dict()
+        d.info[id_] = {**f.dict(), "kid": f.id}          # kid: id de la entrada de conocimiento (sus fotos)
         info_lineas.append(f"{id_} | {f.titulo} | {_corto(f.contenido, 160 if compacto else 700)}")
     try:
         from any.conocimiento.areas import directorio as areas

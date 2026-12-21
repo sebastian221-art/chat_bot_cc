@@ -34,6 +34,41 @@ def entidades_financieras(db) -> list[dict]:
     return sorted(out, key=lambda d: normalizar(d["nombre"]))[:12]
 
 
+# Palabras que no distinguen una foto de otra («Cajero Bancolombia» vs «Cajero Davivienda»: lo que cuenta es el banco)
+_GENERICAS_FOTO = {"cajero", "cajeros", "automatico", "automaticos", "foto", "fotos", "banco", "bancos", "oficina",
+                   "local", "punto", "zona", "entrada", "del", "de", "la", "el", "los", "las", "y", "en", "al"}
+MAX_FOTOS = 4
+
+
+def fotos_de_conocimiento(db, frags: list, mensaje: str) -> list[Adjunto]:
+    """21/12: fotos que el centro comercial subió en el panel a una respuesta de Conocimiento (ej. los cajeros).
+    Si preguntan por uno en particular («cajero Bancolombia»), solo la foto con ese nombre; si preguntan en
+    general («¿dónde hay cajeros?»), todas las de la respuesta principal, cada una con su nombre."""
+    from ..conocimiento.fotos import fotos_con_nombre
+    t = set(re.findall(r"\w+", normalizar(mensaje)))
+    candidatos = [f for f in frags if f.fuente == "conocimiento" and f.id]
+    elegidas: list[tuple[str, str]] = []
+    for f in candidatos:
+        for url, nombre in fotos_con_nombre(db, "knowledge", f.id):
+            distintivas = {w for w in re.findall(r"\w+", normalizar(nombre)) if len(w) >= 3 and w not in _GENERICAS_FOTO}
+            if distintivas and distintivas & t:
+                elegidas.append((url, nombre))
+    if not elegidas and frags and frags[0].fuente == "conocimiento" and frags[0].id:
+        elegidas = fotos_con_nombre(db, "knowledge", frags[0].id)
+    return [Adjunto(tipo="imagen", url=url, leyenda=nombre) for url, nombre in elegidas[:MAX_FOTOS]]
+
+
+def poner_fotos(datos: Datos, fotos: list[Adjunto]) -> None:
+    """Pone las fotos de conocimiento en la respuesta (reemplaza las que hubiera) y le avisa al redactor."""
+    datos.adjuntos = [a for a in datos.adjuntos if a.tipo != "imagen"] + fotos
+    datos.hechos.pop("fotos_que_se_envian", None)
+    if fotos:
+        nombres = [a.leyenda for a in fotos if a.leyenda]
+        datos.hechos["fotos_que_se_envian"] = (
+            f"Con tu respuesta se envían {len(fotos)} foto(s)" + (f": {', '.join(nombres)}" if nombres else "") +
+            ". Puedes decir «te comparto la foto» en una frase; NO pongas links de las fotos.")
+
+
 class ServiciosMall(Flujo):
     nombre = "servicios_mall"
     descripcion = ("información general del centro comercial: horario general, dirección y cómo llegar, "
@@ -63,6 +98,7 @@ class ServiciosMall(Flujo):
             hechos["cantidad_de_locales"] = {"locales_comerciales": len([l for l in todos if not l.es_torre and not l.es_servicio]),
                                              "oficinas_y_consultorios_de_la_torre": len([l for l in todos if l.es_torre])}
         datos = Datos(hechos=hechos, entidades={"servicio": sorted(grupos)} if grupos else {})
+        poner_fotos(datos, fotos_de_conocimiento(ctx.db, frags, ctx.mensaje))
         if _PIDE_FINANCIERO.search(normalizar(f"{ctx.mensaje} {consulta}")):
             # «¿Qué bancos hay?»: además de los cajeros, los locales financieros (corresponsal, cooperativa…).
             # Antes solo salía el dato de los cajeros y Any decía «no hay sucursales» sin saberlo.

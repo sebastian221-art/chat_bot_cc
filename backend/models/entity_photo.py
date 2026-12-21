@@ -43,6 +43,9 @@ class EntityPhoto(Base):
     entity_id   = Column(Integer, nullable=False, index=True)
     photo_url   = Column(String(500), nullable=False)
     label       = Column(String(20), nullable=False, default="principal")
+    # 21/12: de QUÉ es la foto («Cajero Bancolombia»). Una respuesta con varias fotos (los cajeros) manda la que
+    # corresponde a lo que preguntaron; si preguntan en general, las manda todas con su nombre.
+    caption     = Column(String(120), nullable=True)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
 
     def to_dict(self):
@@ -53,6 +56,7 @@ class EntityPhoto(Base):
             "photo_url": self.photo_url,
             "label": self.label,
             "label_display": LABEL_DISPLAY.get(self.label, self.label),
+            "caption": self.caption or "",
         }
 
 

@@ -52,7 +52,7 @@ def _modelos():
             ("rubro", "category", True, 26), ("qué vende (palabras clave)", "tags", True, 45),
             ("descripción", "description", True, 60), ("horario", "schedule", True, 30),
             ("teléfono / WhatsApp", "phone", True, 16), ("carta o menú (link)", "catalogo_link", True, 35),
-            ("instagram", "@instagram", True, 35), ("piso (solo Torre Médica)", "floor", True, 14),
+            ("instagram", "@instagram", True, 35), ("piso", "floor", True, 14),
             ("consultorio / número", "local_number", True, 14), ("activo", "active", True, 8),
             ("fotos cargadas", "@fotos", False, 22), ("problemas detectados", "@problemas", False, 45),
             ("revisado", "@revisado", True, 10), ("notas", "@notas", True, 30)]),
@@ -299,7 +299,7 @@ def descargar(db: Session = Depends(get_db)):
 
 # Títulos más claros para la planilla que llena el centro comercial (25/11) → columna que entiende el importador
 _ALIAS_COLUMNAS = {"número de local": "consultorio / número", "n.º de local": "consultorio / número",
-                   "piso": "piso (solo Torre Médica)", "tipo de espacio": "rubro",
+                   "piso (solo torre médica)": "piso", "tipo de espacio": "rubro",
                    "comentarios del centro comercial": "notas", "carta, menú o catálogo (link)": "carta o menú (link)"}
 
 

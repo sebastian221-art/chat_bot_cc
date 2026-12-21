@@ -499,6 +499,7 @@ class Fragmento:
     contenido: str
     fuente: str          # conocimiento | info_mall | punto_interes
     puntaje: float = 0.0
+    id: int | None = None   # id de la entrada de conocimiento (para sus fotos)
 
     def dict(self) -> dict:
         return {"titulo": self.titulo, "contenido": self.contenido, "fuente": self.fuente}
@@ -520,7 +521,7 @@ def fragmentos_del_mall(db: Session) -> list[Fragmento]:
         lugar = ", ".join(x for x in [p.location, p.floor] if x and x.strip())
         out.append(Fragmento(p.name, f"{p.name}: {lugar}" if lugar else p.name, "punto_interes"))
     for k in db.query(KnowledgeEntry).filter(KnowledgeEntry.active.is_(True)).all():
-        out.append(Fragmento(k.title, (k.content or "").strip(), "conocimiento"))
+        out.append(Fragmento(k.title, (k.content or "").strip(), "conocimiento", id=k.id))
     return out
 
 
