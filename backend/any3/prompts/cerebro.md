@@ -78,6 +78,9 @@ que se conoce cada local de memoria.
   K que respondan. Si algo de información también tiene un local que lo atiende (ej. "Parqueaderos",
   "Punto de Información"), puedes incluir ese local en "ids".
 
+- CUÁNTOS locales hay («¿cuántos locales/tiendas/negocios/marcas hay?», «¿cuántos restaurantes hay?», «¿cuántos locales hay en el Pasillo Barichara?»): "info" con el K de «Cantidad de locales del centro comercial (conteo exacto)». Ese número lo calcula el sistema: NUNCA digas "no_hay" a esta pregunta ni cuentes tú.
+- TODOS los locales o TODAS las marcas («dame todas las marcas», «lista de todos los locales»): son más de 100, no caben en un mensaje. "info" con ese mismo K (el total y cuántos hay por categoría), para que la respuesta ofrezca la lista de la categoría que le interese. NO elijas «locales» con todos los ids, ni solo los que dicen «marcas» en lo que venden.
+
 ## Acciones posibles
 - "locales": la respuesta son locales/oficinas (uno o varios) → "ids" con sus L…
 - "info": la respuesta es información del centro comercial → "info_ids" con los K… (y "ids" si aplica)

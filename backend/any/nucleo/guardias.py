@@ -318,7 +318,16 @@ def _corregir_nombres(ctx: Contexto, t: str) -> str:
         ctx.traza.alerta("nombre mal copiado «El Puente de Información» → Punto de Información")
         t = re.sub(r"(?i)\bel puente de informaci[oó]n\b", "Punto de Información", t)
     nombres = _nombres_de_los_datos(ctx) | NOMBRES_FIJOS | {f"Pasillo {p}" for p in PASILLOS}
-    exactos = {normalizar(n) for n in nombres}
+    # 30/12: en una lista larga «Optica americana» no venía en los datos del turno y «americana» se «corrigió» a
+    # AMERICANINO. Todo nombre real del catálogo queda protegido, aunque no haya llegado en los datos.
+    catalogo: set[str] = set()
+    try:
+        from ..conocimiento.catalogo import locales as _todos
+        catalogo = {l.nombre.strip() for l in _todos(ctx.db, incluir_torre=True, incluir_servicios=True)
+                    if l.nombre and len(l.nombre.strip()) >= 6}
+    except Exception:
+        pass
+    exactos = {normalizar(n) for n in nombres | catalogo}
     protegidos: list[str] = []
 
     def _proteger(m):
@@ -326,7 +335,7 @@ def _corregir_nombres(ctx: Contexto, t: str) -> str:
         return f"⟦N{len(protegidos) - 1}⟧"
     # 05/12: «De paso: Jumbo…» se volvía «De Pasillo JUMBO…» (parecía un nombre mal copiado)
     t = re.sub(r"(?i)\bde paso\b:?", _proteger, t)
-    for nombre in sorted(nombres, key=len, reverse=True):
+    for nombre in sorted(nombres | catalogo, key=len, reverse=True):
         if len(nombre) >= 6:
             t = re.sub(re.escape(nombre), _proteger, t, flags=re.IGNORECASE)
     for nombre in sorted(nombres, key=len, reverse=True):

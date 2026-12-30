@@ -1506,6 +1506,75 @@ def test_base_del_18_12():
     assert e.accion == "aclarar"
 
 
+def test_trazas_del_30_12():
+    """30/12: «¿cuántos locales hay?» → «no encontré un local que lo ofrezca»; «hamburgo» → lista de hamburgueserías;
+    «Optica americana» → «Optica AMERICANINO»; «dame todas las marcas» → 125 locales (15 000 caracteres)."""
+    from types import SimpleNamespace as N
+    import any3.harness as harness
+    from any.conocimiento import catalogo
+    from any.conocimiento.catalogo import Local
+    from any.conocimiento.texto import normalizar
+    from any.nucleo import guardias
+    from any3.cerebro import _conteo_de_locales, _solo_el_nombre_de_un_local
+    from any3.directorio import conteo_de_locales
+
+    assert not hasattr(harness, "_es_consulta_cantidad_total_locales")      # el parche por frases ya no está
+
+    def loc(i, nombre, zona="Pasillo Vélez", rubro="Moda y vestuario", productos=(), torre=False, servicio=False):
+        return Local(id=i, nombre=nombre, numero="", zona=zona, rubro=rubro, productos=list(productos), descripcion="",
+                     horario="", telefono="", whatsapp=None, carta_link=None, categoria="", es_torre=torre,
+                     es_servicio=servicio, es_cine=False)
+    ls = {"L1": loc(1, "HAMBURGO 1718", "Plazoleta Dunas", "Restaurante", ["hamburguesas", "perros calientes"]),
+          "L2": loc(2, "12B Burger Angus", "Plazoleta de Comidas La Ceiba", "Restaurante", ["hamburguesas"]),
+          "L3": loc(3, "Zirus Pizza", "Plazoleta de Comidas La Ceiba", "Restaurante", ["pizza", "panzarotti"]),
+          "L4": loc(4, "Alma Rooftop", "Paseo Chicamocha", "Restaurante", ["pizza", "cervezas"]),
+          "L5": loc(5, "Optica americana", "Paseo Chicamocha", "Droguería, óptica y ortopedia", ["gafas"]),
+          "L6": loc(6, "Americanino"),
+          "L7": loc(7, "Pollo Árabe", "Plazoleta de Comidas La Ceiba", "Restaurante", ["pollo broaster"]),
+          "L8": loc(8, "Jarris", "Plazoleta de Comidas La Ceiba", "Restaurante", ["pollo broaster"]),
+          "L9": loc(9, "Clínica", torre=True), "L10": loc(10, "Administración del Centro Comercial", servicio=True)}
+
+    # 1. El conteo lo hace el código: comerciales sin Torre ni servicios, por categoría y por zona
+    texto = conteo_de_locales(list(ls.values()))
+    assert "tiene 8 locales comerciales activos" in texto and "Restaurante: 6" in texto, texto
+    assert "Plazoleta de Comidas La Ceiba: 4" in texto and "tiene 1 oficina o consultorio" in texto, texto
+    d = N(locales=ls, info={"K1": {"titulo": "Horario", "fuente": "info_mall"},
+                            "K2": {"titulo": "Cantidad de locales", "fuente": "conteo"}})
+    al = []
+    ctx = lambda m: N(mensaje=m, traza=N(alerta=al.append))
+    for m in ("Cuantos locales hay ?", "cuántos locales tiene el CC", "cuantas tiendas hay en el mall",
+              "cuantos restaurantes hay"):
+        e = N(accion="no_hay", ids=[], info_ids=[], es_local_concreto=False, tambien=[])
+        _conteo_de_locales(ctx(m), d, e, normalizar)
+        assert e.accion == "info" and e.info_ids == ["K2"], (m, e)
+    e = N(accion="locales", ids=[f"L{i}" for i in range(125)], info_ids=[], es_local_concreto=False, tambien=[])
+    _conteo_de_locales(ctx("Quiero todas las marcas"), d, e, normalizar)
+    assert e.accion == "info" and e.ids == [], e
+    e = N(accion="no_hay", ids=[], info_ids=[], es_local_concreto=False, tambien=[])
+    _conteo_de_locales(ctx("cuántos locales venden empanadas"), d, e, normalizar)
+    assert e.accion == "no_hay", e          # una búsqueda de producto no es el conteo
+
+    # 2. «hamburgo» es el local; «pizza» o «pollo» son productos que venden varios
+    e = N(accion="locales", ids=["L1", "L2"], es_local_concreto=False, tambien=[], tambien_producto="")
+    _solo_el_nombre_de_un_local(ctx("hamburgo"), d, e, normalizar)
+    assert e.ids == ["L1"] and e.es_local_concreto, e
+    for m in ("pizza", "pollo"):
+        e = N(accion="locales", ids=["L3", "L4", "L7", "L8"], es_local_concreto=False, tambien=[], tambien_producto="")
+        _solo_el_nombre_de_un_local(ctx(m), d, e, normalizar)
+        assert len(e.ids) == 4 and not e.es_local_concreto, (m, e)
+
+    # 3. «Optica americana» no se «corrige» a AMERICANINO aunque no venga en los datos del turno
+    original = catalogo.locales
+    catalogo.locales = lambda db, **k: list(ls.values())
+    try:
+        c = N(db=None, traza=N(alerta=al.append, pasos=[{"paso": "datos_reunidos",
+                                                           "detalle": {"hechos": {"nombre": "Americanino"}}}]))
+        t = guardias._corregir_nombres(c, "• *OPTICA AMERICANA* — Paseo Chicamocha\n• *AMERICANINO* — Pasillo Vélez")
+        assert "OPTICA AMERICANA" in t and "Optica AMERICANINO" not in t, t
+    finally:
+        catalogo.locales = original
+
+
 def test_base_del_21_12():
     """21/12: «ese pasillo Jumbo no existe, se llama Paseo San Gil»; solo hay 2 pisos y dieron el de cada local."""
     from types import SimpleNamespace as N

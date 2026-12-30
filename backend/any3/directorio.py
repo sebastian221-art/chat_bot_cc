@@ -104,6 +104,24 @@ def linea_local(id_: str, l: Local, compacto: bool = False) -> str:
     return " | ".join(partes)
 
 
+def conteo_de_locales(lista: list[Local]) -> str:
+    """30/12: «¿cuántos locales hay?» fallaba: el directorio no traía el total y el cerebro decía «no hay».
+    El conteo lo hace el CÓDIGO (de los locales activos de la base) y queda como información oficial (K…),
+    así el cerebro responde cualquier forma de preguntarlo: cuántos locales, tiendas, restaurantes, en un pasillo…"""
+    from collections import Counter
+    comercio = [l for l in lista if not l.es_torre and not l.es_servicio]
+    torre = sum(1 for l in lista if l.es_torre)
+    por_rubro = Counter((l.rubro or "Otros").strip() for l in comercio)
+    por_zona = Counter((l.zona or "Sin zona").strip() for l in comercio)
+    orden = lambda c: ", ".join(f"{k}: {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0])))
+    return (f"El Centro Comercial El Puente tiene {len(comercio)} locales comerciales activos (tiendas, restaurantes, "
+            f"bares, entretenimiento y servicios), sin contar las oficinas y consultorios de la Torre Médica y "
+            f"Empresarial ni las oficinas del centro comercial. Por categoría: {orden(por_rubro)}. "
+            f"Por zona: {orden(por_zona)}."
+            + (f" Además, la Torre Médica y Empresarial tiene {torre} "
+               f"{'oficina o consultorio' if torre == 1 else 'oficinas y consultorios'}." if torre else ""))
+
+
 def _carta(l: Local):
     from any.flujos.locales import carta_de
     return carta_de(l)
@@ -140,6 +158,13 @@ def construir(db, hoy=None, compacto: bool = False) -> Directorio:
         id_ = f"K{n}"
         d.info[id_] = {**f.dict(), "kid": f.id}          # kid: id de la entrada de conocimiento (sus fotos)
         info_lineas.append(f"{id_} | {f.titulo} | {_corto(f.contenido, 160 if compacto else 700)}")
+    # 30/12: el conteo de locales, hecho por el código (nunca por el modelo)
+    n += 1
+    id_ = f"K{n}"
+    conteo = conteo_de_locales(list(d.locales.values()))
+    d.info[id_] = {"titulo": "Cantidad de locales del centro comercial (conteo exacto)", "contenido": conteo,
+                   "fuente": "conteo"}
+    info_lineas.append(f"{id_} | Cantidad de locales del centro comercial (conteo exacto) | {conteo}")
     try:
         from any.conocimiento.areas import directorio as areas
         for a in areas():

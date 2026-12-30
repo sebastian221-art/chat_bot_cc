@@ -79,31 +79,6 @@ async def _any2(db, telefono, nombre, mensaje, ahora, modo, imagen, es_audio, mo
     r.meta["any3"] = {"respondio": "any2", "motivo": motivo}
     return r
 
-def _es_consulta_cantidad_total_locales(mensaje: str) -> bool:
-    """Identifica preguntas por el total general de locales del centro comercial."""
-
-    t = normalizar(mensaje)
-
-    # No confundir el conteo general con búsquedas de locales que venden productos.
-    if re.search(
-        r"\b(venden|vende|vendan|ofrecen|ofrece|ofrezcan|"
-        r"comercializan|comercializa|manejan|maneja)\b",
-        t,
-    ):
-        return False
-
-    patrones = (
-        r"\bcuantos?\s+locales?\s+(?:tiene|hay|existen)\s+"
-        r"(?:el\s+)?(?:cc|centro comercial|mall|puente)\b",
-
-        r"\bcuantos?\s+locales?\s+hay\s+en\s+"
-        r"(?:el\s+)?(?:cc|centro comercial|mall|puente)\b",
-
-        r"\b(?:cantidad|total|numero)\s+de\s+locales?\s+"
-        r"(?:del|de el|en el)\s+(?:cc|centro comercial|mall|puente)\b",
-    )
-
-    return any(re.search(patron, t) for patron in patrones)
 
 async def procesar(db, telefono: str, nombre: str, mensaje: str, ahora: datetime | None = None,
                    modo: str = "prueba", imagen: bytes | None = None, es_audio: bool = False) -> Respuesta:
@@ -143,34 +118,10 @@ async def procesar(db, telefono: str, nombre: str, mensaje: str, ahora: datetime
             pass
         return await _any2(*args, motivo=f"error preparando: {e!r}"[:200])
 
-    # ── Conteo general de locales / Cerebro ──
-    conteo_locales = None
-
+    # ── Cerebro ──
     try:
         directorio = construir(db, ahora.date())
-
-        if _es_consulta_cantidad_total_locales(mensaje):
-            # El directorio ya contiene los registros activos.
-            registros = list(directorio.locales.values())
-
-            # Excluir Torre Médica y servicios generales del centro comercial.
-            comerciales = [
-                local for local in registros
-                if not local.es_torre and not local.es_servicio
-            ]
-
-            conteo_locales = {
-                "total": len(comerciales),
-                "registros_activos": len(registros),
-                "torre_excluida": sum(1 for l in registros if l.es_torre),
-                "servicios_excluidos": sum(1 for l in registros if l.es_servicio),
-                "metodo": "conteo_directo_del_directorio",
-            }
-
-        else:
-            # Las demás preguntas continúan usando el cerebro como antes.
-            el = await cerebro.elegir(ctx, directorio)
-
+        el = await cerebro.elegir(ctx, directorio)
     except Exception as e:
         log.warning("Any 3.0: el cerebro falló, responde Any 2.0: %r", e)
         try:
@@ -178,64 +129,6 @@ async def procesar(db, telefono: str, nombre: str, mensaje: str, ahora: datetime
         except Exception:
             pass
         return await _any2(*args, motivo=f"cerebro falló: {e!r}"[:200])
-
-    # ── Respuesta directa para el conteo general ──
-    if conteo_locales is not None:
-        total = conteo_locales["total"]
-
-        ctx.decision = Decision(
-            "locales",
-            {"categoria": "cantidad de locales"},
-            False,
-            "¿Cuántos locales comerciales activos tiene el Centro Comercial El Puente?",
-            "Conteo directo del directorio activo, excluyendo Torre Médica y servicios generales.",
-            "regla",
-        )
-
-        traza.paso(
-            "datos_reunidos",
-            {
-                "flujo": "locales",
-                "metodo": "conteo_determinista",
-                "hechos": conteo_locales,
-            },
-        )
-
-        # Mantener el comportamiento habitual de promociones.
-        try:
-            ctx.promo = promociones.elegir(ctx, "locales")
-            if ctx.promo:
-                traza.paso("promocion_elegida", ctx.promo)
-        except Exception as e:
-            traza.alerta(f"regla de promociones falló: {e}")
-            ctx.db.rollback()
-
-        r = Respuesta(
-            texto=(
-                f"El directorio del Centro Comercial El Puente registra actualmente "
-                f"{total} locales y actividades comerciales activos. "
-                "El conteo no incluye las oficinas y consultorios de la Torre Médica "
-                "ni los servicios generales del centro comercial. 😊"
-            ),
-            flujo="locales",
-            entidades={"categoria": "cantidad de locales"},
-            meta={
-                "any3": {
-                    "accion": "conteo_locales",
-                    "cantidad": total,
-                    "metodo": "directorio",
-                }
-            },
-        )
-
-        # Pasar por las mismas guardias, historial y trazas de salida.
-        r = _salida(ctx, r, es_audio)
-
-        if modo == "produccion":
-            CONTADOR["respondió Any 3.0"] += 1
-            SEGUNDOS.append(time.monotonic() - ctx._any3_t0)
-
-        return r
     traza.paso("cerebro", {**el.dict(), "nombres": [directorio.nombre(i) for i in el.ids + el.info_ids]})
     if el.accion in DELEGADOS:
         return await _any2(*args, motivo=f"tema de Any 2.0: {el.accion}")
@@ -375,6 +268,14 @@ async def _datos_de_flujo(ctx, el, d, flujo_obj) -> Datos:
         frs = [Fragmento(d.info[k]["titulo"], "", "conocimiento", id=d.info[k]["kid"])
                for k in el.info_ids if d.info.get(k, {}).get("kid")]
         poner_fotos(datos, fotos_de_conocimiento(ctx.db, frs, ctx.mensaje) if frs else [])
+        if any(d.info[k].get("fuente") == "conteo" for k in el.info_ids):
+            # 30/12: «¿cuántos locales hay?» — el número lo dio el código; el redactor solo lo dice bien
+            datos.hechos["como_responder_conteo"] = (
+                "Da el número EXACTO del conteo que corresponde a lo que pregunta: el total, el de una categoría "
+                "(«¿cuántos restaurantes?») o el de una zona («¿cuántos en el Pasillo Barichara?»). No inventes otro "
+                "número ni lo redondees. Si pidió TODOS los locales o TODAS las marcas, da el total y las categorías "
+                "con su número en una lista corta, y pregúntale cuál categoría quiere ver para darle esos locales. "
+                "No digas «directorio», «registro» ni «base de datos».")
         previos = datos.hechos.get("fragmentos_relevantes") or []
         titulos = {normalizar(str(x.get("titulo") or x.get("area") or "")) for x in elegidos}
         datos.hechos["fragmentos_relevantes"] = elegidos + [p for p in previos

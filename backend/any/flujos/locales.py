@@ -476,7 +476,16 @@ class Locales(Flujo):
                                    "productos, y ofrece su WhatsApp para pedirla")
         elif pide == "instagram":
             ig = instagram_de(loc)
-            hechos["instagram"] = ig or "no tengo el Instagram de este local: dilo y ofrece su WhatsApp"
+            web = carta_de(loc)[1]
+            if ig:
+                hechos["instagram"] = ig
+            elif web:
+                # 30/12 («link de miyaki»): sin Instagram pero con página web, se da la página (el centro comercial
+                # pidió que de Miyaki se diera la web en vez del Instagram)
+                hechos["instagram"] = "este local no tiene Instagram: da su página web"
+                hechos["pagina_web"] = web
+            else:
+                hechos["instagram"] = "no tengo el Instagram de este local: dilo y ofrece su WhatsApp"
         elif pide == "foto":
             foto = next((f for f in (loc.fotos.get("portada"), loc.fotos.get("otra")) if _es_imagen(f)), None)
             if foto:

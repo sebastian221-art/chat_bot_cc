@@ -249,6 +249,8 @@ async def elegir(ctx, d: Directorio) -> Eleccion:
     _cine_del_mall(ctx, d, e, _nz)
     _tennis_es_la_tienda(ctx, d, e, _nz)
     _no_hay_pero_nombra_locales(ctx, d, e, _nz)
+    _solo_el_nombre_de_un_local(ctx, d, e, _nz)
+    _conteo_de_locales(ctx, d, e, _nz)
     _pasillo_completo(ctx, d, e, _nz)
     if not e.es_local_concreto and not getattr(e, "_zona_por_codigo", False) and \
             (e.accion == "locales" or (e.accion == "no_hay" and getattr(ctx, "_any3_seguras", []))):
@@ -297,6 +299,59 @@ def _no_hay_pero_nombra_locales(ctx, d, e, _nz) -> None:
     ctx.traza.alerta(f"el cerebro dijo «no hay» pero el mensaje nombra locales que existen: {nombrados}")
     e.accion, e.ids, e.es_local_concreto = "locales", nombrados, len(nombrados) == 1
     e.pide = "ubicacion"
+
+
+_PALABRAS_DE_RELLENO = {"hola", "buenas", "info", "informacion", "de", "del", "el", "la", "los", "las", "local", "tienda",
+                        "sobre", "hablame", "dame", "quiero", "ver", "y", "me", "en", "por", "favor", "el local"}
+
+
+def _solo_el_nombre_de_un_local(ctx, d, e, _nz) -> None:
+    """21/12: «hamburgo» → salió la lista de locales que venden hamburguesas; era el local HAMBURGO 1718.
+    Si el mensaje es solo el comienzo del nombre de UN local, y esas palabras no son algo que vendan otros locales
+    («pizza», «sushi»: ahí sí busca el producto), es ese local."""
+    if e.es_local_concreto or e.accion not in ("locales", "no_hay"):
+        return
+    palabras = [w for w in re.sub(r"[^\w\s]", " ", _nz(ctx.mensaje)).split() if w not in _PALABRAS_DE_RELLENO]
+    if not 1 <= len(palabras) <= 3:
+        return
+    frase = " ".join(palabras)
+    if len(frase) < 4:
+        return
+    candidatos = [i for i, l in (d.locales or {}).items() if re.match(rf"{re.escape(frase)}\b", _nz(l.nombre))]
+    if len(candidatos) != 1:
+        return
+    elegido = candidatos[0]
+    for i, l in (d.locales or {}).items():
+        if i != elegido and any(frase in _nz(p) for p in (l.productos or [])):
+            return                    # otros locales lo venden: es una búsqueda de producto
+    if e.accion == "locales" and e.ids == [elegido]:
+        return
+    ctx.traza.alerta(f"«{ctx.mensaje[:40]}» es el nombre del local {d.locales[elegido].nombre}: {e.accion} {e.ids[:6]} → {elegido}")
+    e.accion, e.ids, e.es_local_concreto, e.tambien, e.tambien_producto = "locales", [elegido], True, [], ""
+
+
+_CUANTOS = re.compile(r"\bcuant[oa]s\b.*\b(locales?|tiendas?|negocios?|marcas?|establecimientos?|almacenes?|"
+                      r"restaurantes?|bares?|cafeterias?|heladerias?|zapaterias?|opticas?|droguerias?|"
+                      r"consultorios?|oficinas?)\b")
+_TODOS = re.compile(r"\b(todos los|todas las|lista (completa )?de)\s+(locales|tiendas|negocios|marcas|almacenes)\b")
+_VENDEN = re.compile(r"\b(venden?|vendan|ofrecen?|ofrezcan|tienen|manejan?|comercializan?)\b")
+
+
+def _conteo_de_locales(ctx, d, e, _nz) -> None:
+    """30/12: «¿cuántos locales hay?» → «no encontré un local que lo ofrezca». El conteo lo hace el código y está en
+    el directorio (K «Cantidad de locales…»); si el cerebro igual dice «no hay», pide aclarar o intenta listar más
+    de 40 locales («dame todas las marcas»: 15 000 caracteres), se responde con el conteo."""
+    t = _nz(ctx.mensaje)
+    if not (_CUANTOS.search(t) or _TODOS.search(t)) or _VENDEN.search(t):
+        return
+    k = next((i for i, v in (d.info or {}).items() if v.get("fuente") == "conteo"), None)
+    if not k:
+        return
+    lista_enorme = e.accion == "locales" and len(e.ids) > 40
+    if e.accion not in ("no_hay", "aclarar") and not lista_enorme:
+        return
+    ctx.traza.alerta(f"«{ctx.mensaje[:50]}»: es el conteo de locales → {e.accion} ({len(e.ids)} ids) → info {k}")
+    e.accion, e.info_ids, e.ids, e.es_local_concreto, e.tambien = "info", [k], [], False, []
 
 
 _LISTA_DE_ZONA = re.compile(r"\b(que|cuales|cuantos|todos los|lista)\b.*\b(locales?|tiendas?|negocios?|hay|queda\w*|esta\w*)\b|"
